@@ -54,6 +54,31 @@ public class Ship {
     public void setY(double y)          { this.y = y; }
     public void setVx(double vx)        { this.vx = vx; }
     public void setVy(double vy)        { this.vy = vy; }
+    public void setAngle(double angle)  { this.angle = angle; }
     public void setHealth(int h)        { this.health = h; }
     public void setEngineTier(int tier) { this.engineTier = tier; }
+
+    /** Adds speed along the direction the ship is facing. */
+    public void thrustBy(double accel, double deltaTime) {
+        vx += Math.cos(angle) * accel * deltaTime;
+        vy += Math.sin(angle) * accel * deltaTime;
+    }
+
+    /** Changes the speed without changing the direction of travel. */
+    public void scaleSpeedTo(double newSpeed) {
+        double s = getSpeed();
+        if (s < 1e-9) return;
+        double k = Math.max(0, newSpeed) / s;
+        vx *= k;
+        vy *= k;
+    }
+
+    public void reset() {
+        x = PhysicsConfig.SHIP_START_X;
+        y = PhysicsConfig.SHIP_START_Y;
+        vx = PhysicsConfig.SHIP_START_VX;
+        vy = PhysicsConfig.SHIP_START_VY;
+        angle = 0;
+        health = 100;
+    }
 }
