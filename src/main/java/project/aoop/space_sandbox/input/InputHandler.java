@@ -13,6 +13,8 @@ import java.util.Set;
 public class InputHandler {
 
     private final Set<KeyCode> held = new HashSet<>();
+    private final Set<KeyCode> pressed = new HashSet<>();
+    private final Set<KeyCode> released = new HashSet<>();
 
     private boolean mouseHeld                 = false;
     private boolean mouseJustPressed          = false;
@@ -22,8 +24,14 @@ public class InputHandler {
     private double  mouseX = 0, mouseY = 0;
 
     public void attach(Scene scene) {
-        scene.setOnKeyPressed(e  -> held.add(e.getCode()));
-        scene.setOnKeyReleased(e -> held.remove(e.getCode()));
+        scene.setOnKeyPressed(e -> {
+            if (!held.contains(e.getCode())) pressed.add(e.getCode());
+            held.add(e.getCode());
+        });
+        scene.setOnKeyReleased(e -> {
+            if (held.contains(e.getCode())) released.add(e.getCode());
+            held.remove(e.getCode());
+        });
     }
 
     public void attachMouse(Scene scene) {
@@ -62,7 +70,23 @@ public class InputHandler {
         mouseJustPressed          = false;
         mouseJustReleased         = false;
         secondaryMouseJustPressed = false;
+        pressed.clear();
+        released.clear();
     }
+
+    public void clearAllKeyState() {
+        held.clear();
+        pressed.clear();
+        released.clear();
+        mouseHeld = false;
+        mouseJustPressed = false;
+        mouseJustReleased = false;
+        secondaryMouseJustPressed = false;
+    }
+
+    public boolean isPressed(KeyCode key) { return pressed.contains(key); }
+    public boolean isReleased(KeyCode key) { return released.contains(key); }
+    public boolean isHeld(KeyCode key) { return held.contains(key); }
 
     private boolean is(KeyCode k) { return held.contains(k); }
 
@@ -97,6 +121,16 @@ public class InputHandler {
     public boolean zoomOut()   { return is(KeyCode.MINUS);  }
     public boolean shoot()     { return mouseHeld;          }
     public boolean reloadKey() { return is(KeyCode.R); }
+    public boolean yesKey()    { return is(KeyCode.Y) || is(KeyCode.ENTER); }
+    public boolean noKey()     { return is(KeyCode.N) || is(KeyCode.ESCAPE); }
+    public boolean platformerLeft() { return isHeld(KeyCode.A); }
+    public boolean platformerRight() { return isHeld(KeyCode.D); }
+    public boolean jumpPressed() { return isPressed(KeyCode.W); }
+    public boolean jumpHeld() { return isHeld(KeyCode.W); }
+    public boolean jumpReleased() { return isReleased(KeyCode.W); }
+    public boolean crouchHeld() { return isHeld(KeyCode.S); }
+    public boolean attackPressed() { return isPressed(KeyCode.P); }
+    public boolean takeoffPressed() { return isPressed(KeyCode.I); }
 
     // ── mouse ────────────────────────────────────────────────────────────
 

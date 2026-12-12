@@ -76,6 +76,9 @@ public class JavaFXLauncher extends Application {
         stage.setTitle("Space Sandbox");
         stage.setScene(scene);
         stage.setResizable(true);
+        stage.focusedProperty().addListener((obs, wasFocused, isFocused) -> {
+            if (!isFocused) inputHandler.clearAllKeyState();
+        });
         stage.show();
         stage.setMaximized(true);
 
