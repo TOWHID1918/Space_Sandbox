@@ -2,6 +2,86 @@ package project.aoop.space_sandbox.config;
 
 public class PhysicsConfig {
 
+    // ── Platformer ────────────────────────────────────────────────────
+    public static final double PLATFORMER_FIXED_STEP = 1.0 / 120.0;
+    public static final double PLATFORMER_ACCEL = 1800.0;
+    public static final double PLATFORMER_DECEL = 2200.0;
+    public static final double PLATFORMER_AIR_CONTROL = 0.55;
+    public static final double PLATFORMER_MAX_SPEED = 260.0;
+    public static final double PLATFORMER_CROUCH_MAX_SPEED = 110.0;
+    public static final double PLATFORMER_JUMP_SPEED = 520.0;
+    public static final double PLATFORMER_RISING_GRAVITY = 1450.0;
+    public static final double PLATFORMER_FALLING_GRAVITY = 2100.0;
+    public static final double PLATFORMER_MAX_FALL_SPEED = 900.0;
+    public static final double PLATFORMER_COYOTE_TIME = 0.10;
+    public static final double PLATFORMER_JUMP_BUFFER = 0.10;
+    public static final double PLATFORMER_CUT_JUMP_MULTIPLIER = 0.45;
+    public static final double PLATFORMER_PROJECTILE_COOLDOWN = 0.35;
+    public static final double PLATFORMER_PROJECTILE_SPEED = 520.0;
+    public static final double PLATFORMER_PROJECTILE_LIFE = 1.20;
+    public static final double PLATFORMER_GUN_MUZZLE_OFFSET = 36.0;
+    public static final double PLATFORMER_MAX_JUMP_HEIGHT =
+            (PLATFORMER_JUMP_SPEED * PLATFORMER_JUMP_SPEED)
+                    / (2.0 * PLATFORMER_RISING_GRAVITY);
+    public static final double PLATFORMER_MAX_JUMP_DISTANCE =
+            PLATFORMER_MAX_SPEED
+                    * (PLATFORMER_JUMP_SPEED / PLATFORMER_RISING_GRAVITY
+                    + Math.sqrt((2.0 * PLATFORMER_JUMP_SPEED * PLATFORMER_JUMP_SPEED
+                    / PLATFORMER_RISING_GRAVITY) / PLATFORMER_FALLING_GRAVITY));
+    public static final double PLATFORMER_MAX_STEP_UP = 48.0;
+    public static final double TARGET_LEVEL_TIME_SECONDS = 450.0;
+    public static final double PLAYER_RUN_SPEED = PLATFORMER_MAX_SPEED;
+    public static final double LEVEL_LENGTH_JUMP_FACTOR = 1.10;
+    public static final double LEVEL_LENGTH =
+            PLAYER_RUN_SPEED * TARGET_LEVEL_TIME_SECONDS * LEVEL_LENGTH_JUMP_FACTOR;
+    public static final double PLATFORMER_LEVEL_HEIGHT = 720.0;
+    public static final double PLATFORMER_PIT_RESET_MARGIN = 200.0;
+    public static final double GATE_REARM_DISTANCE = 50.0;
+    public static final double PLANET_GATE_OFFSET = 55.0;
+    public static final double PLANET_GATE_COLLISION_RADIUS = 10.0;
+    public static final double PLANET_GATE_NUDGE_MARGIN = 18.0;
+    public static final double PLATFORMER_VIEWPORT_WIDTH = 1280.0;
+    public static final double PLATFORMER_VIEWPORT_HEIGHT = 720.0;
+    public static final double PLATFORMER_PLAYER_WIDTH = 28.0;
+    public static final double PLATFORMER_PLAYER_HEIGHT = 44.0;
+    public static final double PLATFORMER_CROUCH_HEIGHT = 28.0;
+    public static final double LANDING_PROMPT_WIDTH = 520.0;
+    public static final double LANDING_PROMPT_HEIGHT = 180.0;
+    public static final double LANDING_PROMPT_BUTTON_WIDTH = 140.0;
+    public static final double LANDING_PROMPT_BUTTON_HEIGHT = 44.0;
+    public static final double LANDING_PROMPT_SIDE_MARGIN = 30.0;
+    public static final double LANDING_PROMPT_BUTTON_BOTTOM_MARGIN = 64.0;
+    public static final double GENERATED_GROUND_Y = 584.0;
+    public static final double GENERATED_GROUND_HEIGHT = 136.0;
+    public static final double GENERATED_SECTION_LENGTH = 850.0;
+    public static final double GENERATED_GAP_MIN = 70.0;
+    public static final double GENERATED_GAP_MAX = 150.0;
+    public static final double GENERATED_PLATFORM_HEIGHT = 24.0;
+    public static final double GENERATED_PLATFORM_STEP = 70.0;
+    public static final double GENERATED_PLATFORM_WIDTH_MIN = 150.0;
+    public static final double GENERATED_PLATFORM_WIDTH_MAX = 260.0;
+    public static final double GENERATED_EXIT_WIDTH = 52.0;
+    public static final double GENERATED_EXIT_HEIGHT = 104.0;
+    public static final double PLATFORMER_START_X = 80.0;
+    public static final double PLATFORMER_START_Y = 540.0;
+    public static final double LEDGE_MIN_THICKNESS = 48.0;
+    public static final double LEDGE_TOP_STRIP_HEIGHT = 10.0;
+    public static final double ANCHOR_TOLERANCE = 4.0;
+    public static final double TOP_STRIP_HEIGHT = 12.0;
+    public static final double TERRAIN_BOTTOM_EXTENSION = 800.0;
+    public static final double FAR_PARALLAX = 0.10;
+    public static final double MID_PARALLAX = 0.30;
+    public static final double NEAR_PARALLAX = 0.55;
+    public static final double CACHE_TILE_WIDTH = 512.0;
+    public static final double CULL_MARGIN = 128.0;
+    public static final double SOIL_BAND_HEIGHT = 34.0;
+    public static final double STONE_BAND_HEIGHT = 90.0;
+    public static final double BRICK_WIDTH = 32.0;
+    public static final double BRICK_HEIGHT = 18.0;
+    public static final double TUFT_SPACING = 54.0;
+    public static final double TUFT_HEIGHT = 8.0;
+    public static final double HANGING_DETAIL_HEIGHT = 22.0;
+
     // ── Gravity ──────────────────────────────────────────────────────────
     public static final double G                  = 0.1;
     public static final double ORBIT_ASSIST_RATE  = 3.0;  // was 2.0 — snaps to orbit faster

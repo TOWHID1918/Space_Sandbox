@@ -18,8 +18,8 @@ import java.util.List;
 @Component
 public class TempMenu {
 
-    private enum Screen { MAIN, COOP, HOSTING, JOINING }
-    private enum Action { NEW_GAME, COOP, HOST, JOIN, BACK, CANCEL }
+    private enum Screen { MAIN, COOP, HOSTING, JOINING, PAUSE }
+    private enum Action { NEW_GAME, COOP, HOST, JOIN, BACK, CANCEL, RESUME, MAIN_MENU }
 
     private record Button(Action action, String label, double x, double y, double w, double h, boolean enabled) {
         boolean contains(double px, double py) {
@@ -46,6 +46,12 @@ public class TempMenu {
         error = false;
     }
 
+    public void openPause() {
+        screen = Screen.PAUSE;
+        message = "";
+        error = false;
+    }
+
     // ── input ────────────────────────────────────────────────────────────
 
     public void update(double W, double H) {
@@ -56,6 +62,17 @@ public class TempMenu {
                 click(b.action());
                 return;
             }
+        }
+    }
+
+    public void updatePause(double W, double H, Runnable resume, Runnable mainMenu) {
+        if (!input.isMouseJustReleased()) return;
+        double mx = input.getMouseX(), my = input.getMouseY();
+        for (Button b : pauseButtons(W, H)) {
+            if (!b.contains(mx, my)) continue;
+            if (b.action() == Action.RESUME) resume.run();
+            if (b.action() == Action.MAIN_MENU) mainMenu.run();
+            return;
         }
     }
 
@@ -119,9 +136,49 @@ public class TempMenu {
         return list;
     }
 
+    private List<Button> pauseButtons(double W, double H) {
+        double bw = 320, bh = 54, gap = 16;
+        double x = W / 2 - bw / 2;
+        double y = H * 0.46;
+        return List.of(
+                new Button(Action.RESUME, "Resume", x, y, bw, bh, true),
+                new Button(Action.MAIN_MENU, "Main Menu", x, y + bh + gap, bw, bh, true));
+    }
+
+    private void renderPause(GraphicsContext gc, double W, double H) {
+        gc.save();
+        gc.setTextAlign(TextAlignment.CENTER);
+        gc.setFill(Color.color(0, 0, 0.04, 0.82));
+        gc.fillRect(0, 0, W, H);
+
+        gc.setFill(Color.color(1, 1, 1, 0.95));
+        gc.setFont(Font.font("Courier New", FontWeight.BOLD, 56));
+        gc.fillText("PAUSED", W / 2, H * 0.30);
+
+        double mx = input.getMouseX(), my = input.getMouseY();
+        for (Button b : pauseButtons(W, H)) {
+            boolean hover = b.contains(mx, my);
+            gc.setFill(hover ? Color.color(0.30, 1.0, 0.80, 0.18)
+                    : Color.color(1, 1, 1, 0.06));
+            gc.fillRoundRect(b.x(), b.y(), b.w(), b.h(), 12, 12);
+            gc.setStroke(hover ? Color.color(0.30, 1.0, 0.80, 0.8)
+                    : Color.color(1, 1, 1, 0.18));
+            gc.setLineWidth(1.5);
+            gc.strokeRoundRect(b.x(), b.y(), b.w(), b.h(), 12, 12);
+            gc.setFill(hover ? Color.web("#4dffc8") : Color.color(1, 1, 1, 0.9));
+            gc.setFont(Font.font("Courier New", FontWeight.BOLD, 18));
+            gc.fillText(b.label(), b.x() + b.w() / 2, b.y() + b.h() / 2 + 6);
+        }
+        gc.restore();
+    }
+
     // ── drawing ──────────────────────────────────────────────────────────
 
     public void render(GraphicsContext gc, double W, double H) {
+        if (screen == Screen.PAUSE) {
+            renderPause(gc, W, H);
+            return;
+        }
         gc.save();
         gc.setTextAlign(TextAlignment.CENTER);
 

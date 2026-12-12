@@ -94,6 +94,11 @@ public class ShipRenderer {
     // ── your own ship ────────────────────────────────────────────────────
 
     public void render(GraphicsContext gc, GameCamera cam, Ship ship, boolean thrusting) {
+        render(gc, cam, ship, thrusting, 1.0);
+    }
+
+    public void render(GraphicsContext gc, GameCamera cam, Ship ship,
+                       boolean thrusting, double scale) {
         if (combatService.isCharging()) {
             double sx   = cam.toScreenX(ship.getX());
             double sy   = cam.toScreenY(ship.getY());
@@ -103,7 +108,7 @@ public class ShipRenderer {
         }
         drawShip(gc, cam, ship, localPalette(), thrusting,
                 combatService.getBulletFlash(), combatService.getCharge(),
-                combatService.isLaserMode());
+                combatService.isLaserMode(), scale);
     }
 
     // ── the partner's ship: no weapon glow, no charge ring ───────────────
@@ -114,9 +119,15 @@ public class ShipRenderer {
 
     private void drawShip(GraphicsContext gc, GameCamera cam, Ship ship, Palette p,
                           boolean thrusting, double bulletFlash, double charge, boolean armed) {
+        drawShip(gc, cam, ship, p, thrusting, bulletFlash, charge, armed, 1.0);
+    }
+
+    private void drawShip(GraphicsContext gc, GameCamera cam, Ship ship, Palette p,
+                          boolean thrusting, double bulletFlash, double charge,
+                          boolean armed, double scale) {
         double sx   = cam.toScreenX(ship.getX());   // drawn at its TRUE screen position
         double sy   = cam.toScreenY(ship.getY());
-        double unit = ShipGeometry.WORLD_PER_UNIT * cam.getZoom();   // pixels per design unit
+        double unit = ShipGeometry.WORLD_PER_UNIT * cam.getZoom() * scale;
         double t    = System.nanoTime() * 1e-9;
 
         gc.save();

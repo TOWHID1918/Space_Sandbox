@@ -23,6 +23,7 @@ import project.aoop.space_sandbox.service.EnemyService;
 import project.aoop.space_sandbox.service.GameSession;
 import project.aoop.space_sandbox.service.LevelService;
 import project.aoop.space_sandbox.service.ShipService;
+import project.aoop.space_sandbox.config.PhysicsConfig;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -41,8 +42,8 @@ public class GameLoop extends AnimationTimer {
     private boolean reloadHeld = false;
 
     // Set by JavaFXLauncher after the canvas is created
-    private double canvasW = 1280;
-    private double canvasH = 720;
+    private double canvasW = PhysicsConfig.PLATFORMER_VIEWPORT_WIDTH;
+    private double canvasH = PhysicsConfig.PLATFORMER_VIEWPORT_HEIGHT;
 
     private final GameState        gameState;
     private final ShipService      shipService;
@@ -62,6 +63,14 @@ public class GameLoop extends AnimationTimer {
     private final GameSession      gameSession;
     private final EnemyService     enemyService;
     private final TempMenu         tempMenu;
+    private final GameStateManager stateManager;
+    private final MenuState        menuState;
+    private final PauseState       pauseState;
+    private final SpaceState       spaceState;
+    private final LandingPromptState landingPromptState;
+    private final LandingAnimationState landingAnimationState;
+    private final PlatformerState platformerState;
+    private final TakeoffTransitionState takeoffTransitionState;
 
     public GameLoop(GameState gameState, ShipService shipService,
                     InputHandler inputHandler, GameRenderer renderer,
@@ -71,7 +80,12 @@ public class GameLoop extends AnimationTimer {
                     EnemyService enemyService, BoostService boostService,
                     SolarSystemMap solarSystemMap, MinimapRenderer minimapRenderer,
                     NetworkService networkService, GameSession gameSession,
-                    TempMenu tempMenu) {
+                    TempMenu tempMenu, GameStateManager stateManager,
+                    MenuState menuState, PauseState pauseState, SpaceState spaceState,
+                    LandingPromptState landingPromptState,
+                    LandingAnimationState landingAnimationState,
+                    PlatformerState platformerState,
+                    TakeoffTransitionState takeoffTransitionState) {
         this.gameState        = gameState;
         this.shipService      = shipService;
         this.inputHandler     = inputHandler;
@@ -90,6 +104,14 @@ public class GameLoop extends AnimationTimer {
         this.gameSession      = gameSession;
         this.enemyService     = enemyService;
         this.tempMenu         = tempMenu;
+        this.stateManager     = stateManager;
+        this.menuState        = menuState;
+        this.pauseState       = pauseState;
+        this.spaceState       = spaceState;
+        this.landingPromptState = landingPromptState;
+        this.landingAnimationState = landingAnimationState;
+        this.platformerState = platformerState;
+        this.takeoffTransitionState = takeoffTransitionState;
     }
 
     public void setCanvasSize(double w, double h) {
@@ -104,13 +126,96 @@ public class GameLoop extends AnimationTimer {
         lastTime = now;
 
         // ── Menu: nothing of the game runs ────────────────────────────────
-        if (gameState.getState() == GameState.State.MENU) {
-            tempMenu.update(canvasW, canvasH);
-            renderer.renderMenu();
+        if (stateManager.isMenu()) {
+            menuState.update(canvasW, canvasH);
+            menuState.render(canvasW, canvasH);
+            menuState.clearFrameInput();
+            return;
+        }
+
+        // ── Pause: freeze gameplay and show the pause overlay ─────────────
+        if (stateManager.isPaused()) {
+            pauseState.enter();
+            if (inputHandler.closeMap()) {
+                if (!escHeld) {
+                    stateManager.resume();
+                    tempMenu.reset();
+                    inputHandler.clearAllKeyState();
+                    escHeld = true;
+                }
+            } else {
+                escHeld = false;
+            }
+            pauseState.update(canvasW, canvasH);
+            pauseState.render(canvasW, canvasH);
+            pauseState.clearFrameInput();
+            return;
+        }
+
+        // ── Destroyed: keep the last rendered frame frozen ────────────────
+        if (gameState.getState() == GameState.State.DESTROYED) {
             inputHandler.clearFrameState();
             return;
         }
 
+        if (gameState.getState() == GameState.State.LANDING_PROMPT) {
+            landingPromptState.update(canvasW, canvasH);
+            Planet planet = landingPromptState.getPlanet();
+            renderer.renderLandingPrompt(
+                    planet == null ? "" : planet.getName(),
+                    canvasW, canvasH,
+                    inputHandler.getMouseX(), inputHandler.getMouseY());
+            inputHandler.clearFrameState();
+            return;
+        }
+
+        if (gameState.getState() == GameState.State.LANDING_ANIMATION) {
+            landingAnimationState.update(dt);
+            Planet planet = landingAnimationState.getPlanet();
+            renderer.renderLandingAnimation(
+                    shipService.getShip(),
+                    planet,
+                    landingAnimationState.getProgress(),
+                    canvasW, canvasH);
+            inputHandler.clearFrameState();
+            return;
+        }
+
+        if (gameState.getState() == GameState.State.PLATFORMER) {
+            if (inputHandler.closeMap()) {
+                if (!escHeld) {
+                    stateManager.pause();
+                    pauseState.enter();
+                    inputHandler.clearAllKeyState();
+                    escHeld = true;
+                    return;
+                }
+            } else {
+                escHeld = false;
+            }
+            platformerState.update(dt, canvasW, canvasH);
+            renderer.renderPlatformer(
+                    platformerState,
+                    canvasW, canvasH);
+            inputHandler.clearFrameState();
+            return;
+        }
+
+        if (gameState.getState() == GameState.State.TAKEOFF) {
+            takeoffTransitionState.update(dt);
+            renderer.renderTakeoff(
+                    platformerState.getPlanetName(),
+                    takeoffTransitionState.getProgress(),
+                    canvasW, canvasH);
+            inputHandler.clearFrameState();
+            return;
+        }
+
+        spaceState.setFrameAction(() -> handleRunningFrame(dt));
+        spaceState.update();
+    }
+
+    private void handleRunningFrame(double dt) {
         // K = back to the menu (this also leaves a co-op session)
         if (inputHandler.leaveCoop()) {
             if (!leaveHeld) {
@@ -198,7 +303,15 @@ public class GameLoop extends AnimationTimer {
         }
 
         if (inputHandler.closeMap()) {
-            if (!escHeld) { solarSystemMap.close(); escHeld = true; }
+            if (!escHeld) {
+                if (solarSystemMap.isOpen()) {
+                    solarSystemMap.close();
+                } else {
+                    stateManager.pause();
+                    pauseState.enter();
+                }
+                escHeld = true;
+            }
         } else { escHeld = false; }
 
         // ── 2. Move planets ───────────────────────────────────────────────
@@ -208,6 +321,12 @@ public class GameLoop extends AnimationTimer {
             } else {
                 orbitalMechanics.update(p, dt);
             }
+            if (p.getGate() != null) {
+                p.getGate().update(
+                        p.getX(), p.getY(),
+                        shipService.getShip().getX(),
+                        shipService.getShip().getY());
+            }
         }
 
         // ── 3. Ship physics ───────────────────────────────────────────────
@@ -215,6 +334,16 @@ public class GameLoop extends AnimationTimer {
         bodies.add(star);
         bodies.addAll(planets);
         shipService.update(bodies, dt);
+
+        // Planet gates open the landing prompt before combat/collision systems run.
+        for (Planet p : planets) {
+            if (p.getGate() != null
+                    && p.getGate().contains(ship.getX(), ship.getY())) {
+                landingPromptState.enter(p);
+                inputHandler.clearFrameState();
+                return;
+            }
+        }
 
         // ── 4. Co-op: apply what the partner sent, publish where we are ───
         networkService.update(dt, ship, engineOn);
@@ -268,7 +397,7 @@ public class GameLoop extends AnimationTimer {
     private void destroyShip(Ship ship, String message) {
         ship.crash();
         networkService.publishLocal(ship, false);
-        gameState.setState(GameState.State.PAUSED);
+        gameState.setState(GameState.State.DESTROYED);
         System.out.println(message);
         renderer.render(ship, false);
     }
