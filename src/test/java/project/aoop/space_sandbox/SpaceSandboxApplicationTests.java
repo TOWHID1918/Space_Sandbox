@@ -59,13 +59,14 @@ class SpaceSandboxApplicationTests {
 	void planetHasGateAndGateDetectsCollision() {
 		Planet planet = new Planet("Test", 100, 20, 500, 500, 1000, Color.GRAY, true);
 		PlanetGate gate = planet.getGate();
+		double gateOffset = planet.getRadius() + PhysicsConfig.PLANET_GATE_OFFSET;
 		gate.update(100, 200,
-				100 + PhysicsConfig.PLANET_GATE_OFFSET, 200);
+				100 + gateOffset, 200);
 
 		assertTrue(gate.contains(
-				100 + PhysicsConfig.PLANET_GATE_OFFSET, 200));
+				100 + gateOffset, 200));
 		assertTrue(gate.contains(
-				100 + PhysicsConfig.PLANET_GATE_OFFSET
+				100 + gateOffset
 						+ PhysicsConfig.PLANET_GATE_COLLISION_RADIUS,
 				200));
 		assertFalse(gate.contains(500, 500));
@@ -75,16 +76,16 @@ class SpaceSandboxApplicationTests {
 		assertFalse(gate.contains(110, 200));
 
 		gate.update(100, 200,
-				100 + PhysicsConfig.PLANET_GATE_OFFSET
+				100 + gateOffset
 						+ PhysicsConfig.GATE_REARM_DISTANCE,
 				200);
 		assertTrue(gate.hasMovedAway());
 		gate.update(100, 200,
-				100 + PhysicsConfig.PLANET_GATE_OFFSET,
+				100 + gateOffset,
 				200);
 		assertFalse(gate.isDisarmed());
 		assertTrue(gate.contains(
-				100 + PhysicsConfig.PLANET_GATE_OFFSET, 200));
+				100 + gateOffset, 200));
 	}
 
 	@Test

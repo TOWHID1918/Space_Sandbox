@@ -10,6 +10,7 @@ public class GameState {
     public enum State {
         MENU,
         RUNNING,
+        SETTINGS,
         PAUSED,
         DESTROYED,
         LANDING_PROMPT,

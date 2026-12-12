@@ -80,7 +80,9 @@ public class NetworkService {
     private volatile long             lastRxNanos;
     private volatile ShipSnapshot     localSnap;
     private volatile int              pendingLevel    = -1;
+    private volatile boolean          pendingLaserUnlocked;
     private volatile int              hostLevelMirror = 1;
+    private volatile boolean          hostLaserMirror;
     private volatile String           roomCode        = "";
     private volatile Consumer<String> noticeListener;
 
@@ -97,6 +99,7 @@ public class NetworkService {
     private Ship    localShip;
     private boolean placed;
     private int     lastSentLevel;
+    private boolean lastSentLaserUnlocked;
     private double  planetTimer;
 
     public NetworkService(CombatService combatService, LevelService levelService,
@@ -181,6 +184,8 @@ public class NetworkService {
                 if (reply.type != MessageType.WELCOME) throw new IOException("unexpected reply");
 
                 pendingLevel = reply.i(1);
+                pendingLaserUnlocked = reply.size() > 2
+                        ? reply.b(2) : pendingLevel >= LevelService.LASER_LEVEL;
                 s.setSoTimeout(0);
                 if (adopt(s, r, w)) {
                     Platform.runLater(() -> {
@@ -215,12 +220,14 @@ public class NetworkService {
         localShip = local;
         publishLocal(local, thrusting);
         hostLevelMirror = levelService.getLevel();
+        hostLaserMirror = levelService.hasLaser();
         if (!connected) return;
 
         remote.setConnected(true);
 
         if (pendingLevel > 0) {
             matchLevel(pendingLevel);
+            levelService.setLaserUnlocked(pendingLaserUnlocked);
             pendingLevel = -1;
         }
 
@@ -257,7 +264,12 @@ public class NetworkService {
             }
             case FIRE    -> combatService.spawnRemotePlasma(m.d(0), m.d(1), m.d(2), m.d(3), m.d(4), m.d(5));
             case BEAM    -> combatService.spawnRemoteBeam(m.d(0));
-            case LEVEL   -> matchLevel((int) m.d(0));
+            case LEVEL   -> {
+                int target = (int) m.d(0);
+                matchLevel(target);
+                levelService.setLaserUnlocked(m.size() > 1
+                        ? m.b(1) : target >= LevelService.LASER_LEVEL);
+            }
             case PLANETS -> applyPlanets(m);
             default      -> { }
         }
@@ -287,9 +299,11 @@ public class NetworkService {
 
     private void syncFromHost(double dt) {
         int level = levelService.getLevel();
-        if (level != lastSentLevel) {
-            send(Msg.of(MessageType.LEVEL, level));
+        boolean laserUnlocked = levelService.hasLaser();
+        if (level != lastSentLevel || laserUnlocked != lastSentLaserUnlocked) {
+            send(Msg.of(MessageType.LEVEL, level, laserUnlocked));
             lastSentLevel = level;
+            lastSentLaserUnlocked = laserUnlocked;
         }
 
         planetTimer -= dt;
@@ -369,7 +383,7 @@ public class NetworkService {
             return false;
         }
 
-        writeNow(w, Msg.of(MessageType.WELCOME, PROTOCOL, hostLevelMirror));
+        writeNow(w, Msg.of(MessageType.WELCOME, PROTOCOL, hostLevelMirror, hostLaserMirror));
         s.setSoTimeout(0);
         return adopt(s, r, w);
     }
@@ -478,6 +492,7 @@ public class NetworkService {
             mode = m;
             connected = false;
             pendingLevel = -1;
+            pendingLaserUnlocked = false;
             outbound.clear();
             inbound.clear();
             tickCount = 0;
@@ -486,8 +501,10 @@ public class NetworkService {
         }
         placed = false;
         lastSentLevel = -1;
+        lastSentLaserUnlocked = false;
         planetTimer = 0;
         hostLevelMirror = levelService.getLevel();
+        hostLaserMirror = levelService.hasLaser();
     }
 
     /** Returns true if THIS call did the closing (false if it was already closed). */

@@ -17,6 +17,12 @@ public class NavigationService {
         return customTarget != null ? customTarget : levelService.getTargetPlanet();
     }
 
-    public void setTarget(String name) { this.customTarget = name; }
-    public void clearTarget()          { this.customTarget = null; }
+    public void setTarget(String name) {
+        customTarget = name;
+    }
+
+    public void clearTarget() {
+        customTarget = null;
+    }
+
 }

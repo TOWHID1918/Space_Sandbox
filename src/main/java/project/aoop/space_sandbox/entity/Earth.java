@@ -13,8 +13,8 @@ public class Earth extends Planet {
                 PhysicsConfig.EARTH_SEMI_MINOR,
                 PhysicsConfig.EARTH_PERIOD,
                 Color.web("#4fa3e0"),
-                true);
+                true,
+                PhysicsConfig.EARTH_START_ANGLE);
         this.gravityRadius = PhysicsConfig.EARTH_GRAVITY_RADIUS;
-        setOrbitalAngle(PhysicsConfig.EARTH_START_ANGLE);
     }
 }

@@ -38,13 +38,17 @@ public class PauseState {
     }
 
     public void update(double canvasWidth, double canvasHeight) {
-        tempMenu.updatePause(canvasWidth, canvasHeight,
-                stateManager::resume,
-                () -> {
-                    gameSession.leaveToMenu();
-                    tempMenu.reset();
-                    stateManager.enterMenu();
-                });
+        if (tempMenu.isOptionsOpen()) {
+            tempMenu.update(canvasWidth, canvasHeight);
+        } else {
+            tempMenu.updatePause(canvasWidth, canvasHeight,
+                    stateManager::resume,
+                    () -> {
+                        gameSession.leaveToMenu();
+                        tempMenu.reset();
+                        stateManager.enterMenu();
+                    });
+        }
     }
 
     public void render(double canvasWidth, double canvasHeight) {

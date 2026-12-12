@@ -9,13 +9,14 @@ import java.util.*;
 public class LevelService {
 
     public static final int MAX_LEVEL   = 8;   // level 8 = boss battle at Earth
-    public static final int LASER_LEVEL = 4;   // Jupiter
+    public static final int LASER_LEVEL = 4;   // Jupiter Warden reward
     private int level = 1;
+    private boolean laserUnlocked;
     private final Set<String> visitedPlanets = new HashSet<>();
 
-    // Planet order: Earth > Venus > Mercury > Mars > Jupiter > Saturn > Uranus > Neptune
-    // Safe planets: Earth, Mercury, Saturn
-    // Enemy planets: Venus, Mars, Jupiter, Uranus, Neptune
+    // Campaign order: Venus > Mercury > Mars > Jupiter > Saturn > Uranus > Neptune > Earth
+    // Safe planets: Mercury and Earth before the final boss
+    // Enemy planets: Venus, Mars, Jupiter, Saturn, Uranus, Neptune, and final Earth
     public int getPlanetLevel(String name) {
         return switch (name) {
             case "Earth"   -> level >= MAX_LEVEL ? MAX_LEVEL : 0;
@@ -50,6 +51,7 @@ public class LevelService {
 
     // ── Level-based ship stats ─────────────────────────────────────────────
     public double getSpeedLimit()        { return PhysicsConfig.SPEED_LIMITS[level];    }
+    public double getBoostSpeedLimit()   { return getSpeedLimit() * PhysicsConfig.BOOST_FACTOR; }
     public double getThrustPower()       { return PhysicsConfig.THRUST_POWERS[level];   }
     public double getBrakePower()        { return getSpeedLimit() / PhysicsConfig.BRAKE_STOP_TIMES[level]; }
     public double getFireRateCooldown()  { return PhysicsConfig.FIRE_RATES[level];      }
@@ -99,6 +101,7 @@ public class LevelService {
 
     public void levelUp() {
         if (level < 8) {
+            if (level >= LASER_LEVEL) laserUnlocked = true;
             level++;
             System.out.println("★ LEVEL " + level
                     + " — target: " + getTargetPlanet()
@@ -116,13 +119,22 @@ public class LevelService {
         }
     }
 
-    // Boost speed = the level's top speed x BOOST_FACTOR (level 1: 8 -> 12 u/s)
-    public double getBoostSpeedLimit() {
-        return getSpeedLimit() * PhysicsConfig.BOOST_FACTOR;
+    public void unlockLaser() {
+        if (level >= LASER_LEVEL) laserUnlocked = true;
     }
 
-    // Laser unlocked at level 5 (Jupiter)
-    public boolean hasLaser()        { return level >= 5; }
+    public void setLaserUnlocked(boolean unlocked) {
+        laserUnlocked = unlocked && level >= LASER_LEVEL;
+    }
+
+    public void resetProgression() {
+        level = 1;
+        laserUnlocked = false;
+        visitedPlanets.clear();
+    }
+
+    // The Warden's laser is earned by defeating the Jupiter boss; its emitter appears at level 5.
+    public boolean hasLaser()        { return laserUnlocked; }
     public int     getLevel()        { return level; }
     public Set<String> getVisited()  { return visitedPlanets; }
 }

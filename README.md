@@ -23,29 +23,31 @@ A 2D top-down space exploration game built with Java, Spring Boot, and JavaFX. P
 | A / ← | Rotate left |
 | D / → | Rotate right |
 | Space | Brake (gradual deceleration) |
-| Left Click (hold) | Shoot bullets / charge laser |
+| Shift (hold) | Boost; release to refuel |
+| V | Redirect your current drift away from an imminent enemy shot or laser |
+| Left Click (hold) | Fire both cannons / charge laser |
 | Right Click | Switch weapon mode (bullet ↔ laser) |
 | L | Level up (debug) |
 | P | Level down (debug) |
 | + / - | Zoom in / out |
 | Scroll Wheel | Zoom |
 | Click Minimap | Open solar system map |
-| Click Planet on Map | Track that planet with arrow |
-| ESC | Close map |
+| Click Planet on Map | Track it as your destination |
+| ESC | Close map or open/close settings |
 
 ---
 
 ## Planet Order & Level System
 
 ```
-Level 1 → Earth, Moon     (safe)
-Level 2 → Venus           (enemies)
-Level 3 → Mercury         (safe)
-Level 4 → Mars            (enemies)
-Level 5 → Jupiter         (enemies)  ← laser unlocked
-Level 6 → Saturn          (safe)
-Level 7 → Uranus          (enemies)
-Level 8 → Neptune         (enemies)  ← final
+Level 1 → Venus           (opening encounter)
+Level 2 → Mercury         (safe)
+Level 3 → Mars            (enemies)
+Level 4 → Jupiter         (Warden boss; defeat it to unlock its laser)
+Level 5 → Saturn          (enemies)
+Level 6 → Uranus          (enemies)
+Level 7 → Neptune         (enemies)
+Level 8 → Earth           (final boss)
 ```
 
 ### Gravity Rules Per Level
@@ -63,14 +65,14 @@ Level 8 → Neptune         (enemies)  ← final
 
 | Level | Speed Limit | Thrust | Brake |
 |---|---|---|---|
-| 1 — Earth, Moon | 8.0 u/s | 0.08 | 0.17 |
-| 2 — Venus | 10.0 u/s | 0.17 | 0.33 |
-| 3 — Mercury | 12.0 u/s | 0.30 | 0.60 |
-| 4 — Mars | 28.0 u/s | 0.50 | 1.00 |
-| 5 — Jupiter | 45.0 u/s | 0.83 | 1.67 |
-| 6 — Saturn | 60.0 u/s | 1.33 | 2.67 |
-| 7 — Uranus | 75.0 u/s | 2.00 | 4.00 |
-| 8 — Neptune | 90.0 u/s | 3.00 | 6.00 |
+| 1 — Venus | 10.0 u/s | 0.08 | 0.17 |
+| 2 — Mercury | 10.0 u/s | 0.17 | 0.33 |
+| 3 — Mars | 12.0 u/s | 0.30 | 0.60 |
+| 4 — Jupiter | 28.0 u/s | 0.50 | 1.00 |
+| 5 — Saturn | 45.0 u/s | 0.83 | 1.67 |
+| 6 — Uranus | 60.0 u/s | 1.33 | 2.67 |
+| 7 — Neptune | 75.0 u/s | 2.00 | 4.00 |
+| 8 — Earth | 90.0 u/s | 3.00 | 6.00 |
 
 ---
 
@@ -78,16 +80,32 @@ Level 8 → Neptune         (enemies)  ← final
 
 ### Bullets
 - Hold left click to fire continuously
-- Fires from alternating gun barrels (gun 1 → gun 2 → gun 1 → ...)
-- Speed: 6 u/s + ship velocity
+- Both identical cannons fire together on every shot
+- Twin cannons share a level-scaled magazine; press R to reload
+- Speed scales with ship level and inherits ship velocity
 - Fire rate increases each level
 
-### Laser (unlocked at Level 5 — Jupiter)
+### Laser (unlocked by defeating the Warden at Level 4 — Jupiter)
 - Switch to laser mode with right click
+- The front laser emitter appears when the unlocked laser mode is selected
 - Hold left click to charge (0% → 100% over 10 seconds)
 - Release to fire — minimum 10% charge required
 - Charge level determines size, speed, and lifetime
 - Full charge: white pulsing ring appears around ship — "READY"
+
+### Difficulty
+- Open Options from the title menu, or press Escape during a run to open Settings.
+- Hard is the original balance; Medium reduces enemy health and incoming damage to 75%, while Easy reduces both to 50% and disables the Annihilator's segmented shields.
+- Settings freeze the run and Escape resumes it. The selected difficulty is local to each co-op player.
+
+### Combat presentation
+- A custom crosshair replaces the operating-system pointer during play.
+- V triggers a fuel-limited evasive drift that redirects existing movement away from nearby incoming plasma or enemy laser lines without adding speed. With no immediate threat, it follows your movement input or ship heading. Shift remains the held boost.
+- The final Annihilator fight begins when you enter Earth's arena. A visible boundary keeps the player and enemy ships inside until the boss is defeated; the trip to Earth remains unrestricted.
+- Warden is player-sized, Dreadnought is 1.5× player size, and Annihilator is 2× player size.
+- The camera transitions smoothly and locks at 0.5x when enemies are within 100 world units or the ship enters the asteroid belt; free-roam zoom remains adjustable.
+- Clear edge arrows show the type and distance of every living off-screen enemy, even beyond 100 units. The Annihilator has three tracking shield sectors, each rendered as ten pieces; its rear is unshielded.
+- The Annihilator fires a rapid, accurate single-shot machine-gun stream; it no longer uses a radial scatter burst. It disappears while its phase escorts remain, then returns with a telegraphed, dodgeable rocket salvo.
 
 ---
 

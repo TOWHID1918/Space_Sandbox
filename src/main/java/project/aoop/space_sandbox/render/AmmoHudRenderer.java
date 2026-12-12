@@ -9,7 +9,7 @@ import org.springframework.stereotype.Component;
 import project.aoop.space_sandbox.service.CombatService;
 import project.aoop.space_sandbox.service.LevelService;
 
-/** Weapon box, bottom-left above the hull bar: ammo + reload, or laser charge. */
+/** Weapon box, bottom-left above the hull bar: unlimited bullets or laser charge. */
 @Component
 public class AmmoHudRenderer {
 
@@ -42,32 +42,16 @@ public class AmmoHudRenderer {
                     x + 10, y + 33);
             bar(gc, x + 10, y + 40, w - 20, 7, combat.getCharge(), Color.web("#5fb8ff"));
         } else {
-            int ammo = combat.getAmmo();
-            int cap  = combat.getMagazineSize();
-
             gc.setFont(Font.font("Courier New", FontWeight.BOLD, 22));
-            gc.setFill(ammo == 0 ? Color.web("#ff6b6b")
-                    : ammo <= cap * 0.25 ? Color.web("#ffd166")
-                    : Color.WHITE);
-            gc.fillText(ammo + " / " + cap, x + 10, y + 44);
-
-            double bx = x + 104, bw = w - 114;
-            gc.setFont(Font.font("Courier New", 11));
-            if (combat.isReloading()) {
-                gc.setFill(Color.web("#ffd166"));
-                gc.fillText("RELOADING", bx, y + 33);
-                bar(gc, bx, y + 39, bw, 6, combat.getReloadProgress(), Color.web("#ffd166"));
-            } else {
-                gc.setFill(Color.color(1, 1, 1, 0.45));
-                gc.fillText(ammo < cap ? "[R] reload" : "ready", bx, y + 40);
-            }
+            gc.setFill(Color.WHITE);
+            gc.fillText("UNLIMITED", x + 10, y + 44);
         }
         gc.restore();
     }
 
     private void bar(GraphicsContext gc, double x, double y, double w, double h,
                      double ratio, Color color) {
-        ratio = Math.max(0, Math.min(1, ratio));
+        ratio = Math.clamp(ratio, 0, 1);
         gc.setFill(Color.color(1, 1, 1, 0.10));
         gc.fillRoundRect(x, y, w, h, h, h);
         gc.setFill(color);

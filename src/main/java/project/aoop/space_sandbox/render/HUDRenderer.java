@@ -41,6 +41,21 @@ public class HUDRenderer {
         drawLevelPanel(gc);
         drawTargetArrow(gc, ship, planets);
         drawSpeedBar(gc, ship);
+        drawZoomCounter(gc);
+    }
+
+    private void drawZoomCounter(GraphicsContext gc) {
+        double x = camera.getScreenW() - 208;
+        double y = 206;
+        gc.setFill(Color.color(0, 0, 0, 0.62));
+        gc.fillRoundRect(x, y, 92, 26, 7, 7);
+        gc.setStroke(Color.color(0.3, 1, 0.8, 0.4));
+        gc.strokeRoundRect(x, y, 92, 26, 7, 7);
+        gc.setFill(ACCENT);
+        gc.setFont(Font.font("Courier New", FontWeight.BOLD, 11));
+        gc.setTextAlign(TextAlignment.CENTER);
+        gc.fillText(String.format(java.util.Locale.ROOT, "ZOOM %.1fx", camera.getZoomRatio()), x + 46, y + 17);
+        gc.setTextAlign(TextAlignment.LEFT);
     }
 
     // ── helpers ────────────────────────────────────────────────────────────
@@ -82,7 +97,7 @@ public class HUDRenderer {
         List<String> lines = wrapNames(
                 new ArrayList<>(levelService.getAccessiblePlanets()), listFont, pw - 32);
 
-        double ph = 66 + lines.size() * 14 + (levelService.hasLaser() ? 22 : 8);
+        double ph = 66 + lines.size() * 14 + 42;
 
         // background + soft glow
         gc.setFill(Color.color(0, 0, 0.05, 0.82));
@@ -137,11 +152,18 @@ public class HUDRenderer {
             ly += 14;
         }
 
-        if (levelService.hasLaser()) {
-            gc.setFill(Color.color(1, 0.27, 0.27, 0.9));
-            gc.setFont(Font.font("Courier New", FontWeight.BOLD, 10));
-            gc.fillText("⚡ LASER UNLOCKED", x + 18, ly + 4);
-        }
+        gc.setFill(levelService.hasLaser() ? Color.color(1, 0.27, 0.27, 0.9)
+                : Color.color(1, 0.72, 0.38, 0.9));
+        gc.setFont(Font.font("Courier New", FontWeight.BOLD, 10));
+        String laserStatus = levelService.hasLaser() ? "⚡ LASER UNLOCKED"
+                : levelService.getLevel() >= LevelService.LASER_LEVEL
+                ? "DEFEAT JUPITER WARDEN FOR LASER" : "LASER REWARD: JUPITER WARDEN";
+        gc.fillText(laserStatus, x + 18, ly + 4);
+
+        gc.setFill(Color.color(1, 1, 1, 0.65));
+        gc.setFont(Font.font("Courier New", FontWeight.BOLD, 9));
+        gc.fillText("L: UPGRADE LEVEL   P: DEGRADE",
+                x + 18, ly + 20);
     }
 
     // ── Target arrow ───────────────────────────────────────────────────────

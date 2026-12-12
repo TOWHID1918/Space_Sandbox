@@ -39,11 +39,11 @@ public class ShipService {
     public void drive(double dt, double forward, double strafe) {
         boostService.update(dt);
 
-        double  limit    = levelService.getSpeedLimit();
-        double  boostMax = levelService.getBoostSpeedLimit();
+        double limit = levelService.getSpeedLimit();
+        double boostMax = levelService.getBoostSpeedLimit();
         boolean boosting = boostService.isActive();
-        double  cap      = boosting ? boostMax : limit;
-        double  before   = ship.getSpeed();
+        double cap = boosting ? boostMax : limit;
+        double before = ship.getSpeed();
 
         boolean wantsMove = forward != 0 || strafe != 0;
         double  a         = ship.getAngle();
@@ -63,7 +63,7 @@ public class ShipService {
         double len = Math.hypot(dx, dy);
         if (len > 1.0) { dx /= len; dy /= len; }      // diagonals aren't faster
 
-        if (boosting && !wantsMove) {                 // boost with no keys pushes straight ahead
+        if (boosting && !wantsMove) {
             dx = Math.cos(a);
             dy = Math.sin(a);
         }
@@ -74,15 +74,12 @@ public class ShipService {
                     * (boosting ? PhysicsConfig.BOOST_ACCEL_MULT : 1.0);
             ship.setVx(ship.getVx() + dx * accel * dt);
             ship.setVy(ship.getVy() + dy * accel * dt);
-
-            // thrust can never push the speed past the cap (or past what it already was, if over the cap)
             double ceiling = Math.max(cap, before);
             if (ship.getSpeed() > ceiling) ship.scaleSpeedTo(ceiling);
         }
 
         double speed = ship.getSpeed();
         if (speed > cap) {
-            // the boost just ended: ease back down to the normal top speed
             double bleed = (boostMax - limit) / PhysicsConfig.BOOST_BLEED_TIME;
             ship.scaleSpeedTo(Math.max(cap, speed - bleed * dt));
         } else if (!accelerating) {
@@ -93,6 +90,32 @@ public class ShipService {
 
     public void brake(double dt) {
         ship.brake(dt, levelService.getBrakePower());
+    }
+
+    public boolean evasiveDrift(double directionX, double directionY) {
+        if (!boostService.tryEvasiveDodge()) return false;
+        double length = Math.hypot(directionX, directionY);
+        if (length < 1e-6) {
+            length = ship.getSpeed();
+            if (length > 1e-6) {
+                directionX = ship.getVx() / length;
+                directionY = ship.getVy() / length;
+            } else {
+                directionX = Math.cos(ship.getAngle());
+                directionY = Math.sin(ship.getAngle());
+                length = 1;
+            }
+        } else {
+            directionX /= length;
+            directionY /= length;
+        }
+        double speed = ship.getSpeed();
+        if (speed > 1e-9) {
+            // Redirect the existing drift to clear the attack line without adding speed.
+            ship.setVx(directionX * speed);
+            ship.setVy(directionY * speed);
+        }
+        return true;
     }
 
     public void update(List<CelestialBody> bodies, double dt) {

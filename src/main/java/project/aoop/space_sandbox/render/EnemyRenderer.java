@@ -12,10 +12,12 @@ import javafx.scene.text.Font;
 import javafx.scene.text.FontWeight;
 import javafx.scene.text.TextAlignment;
 import org.springframework.stereotype.Component;
+import project.aoop.space_sandbox.config.PhysicsConfig;
 import project.aoop.space_sandbox.camera.GameCamera;
 import project.aoop.space_sandbox.entity.EnemyKind;
 import project.aoop.space_sandbox.entity.EnemyShip;
 import project.aoop.space_sandbox.entity.EnemyShip.LaserState;
+import project.aoop.space_sandbox.entity.Ship;
 import project.aoop.space_sandbox.service.EnemyService;
 
 /**
@@ -41,6 +43,8 @@ public class EnemyRenderer {
     private static final Color HULL    = Color.web("#17171f");
     private static final Color PLATE   = Color.web("#2b2b38");
     private static final Color STEEL   = Color.web("#4a4a5a");
+    private static final Color INDICATOR_GRUNT = Color.web("#ffb347");
+    private static final Color INDICATOR_BOSS  = Color.web("#ff5362");
 
     private final GameCamera   camera;
     private final EnemyService enemyService;
@@ -59,25 +63,113 @@ public class EnemyRenderer {
         };
     }
 
-    public void render(GraphicsContext gc) {
+    public void render(GraphicsContext gc, Ship player) {
         double t    = System.nanoTime() * 1e-9;
         double zoom = camera.getZoom();
         EnemyShip boss = null;
 
+        if (enemyService.isFinalArenaActive()) drawFinalArenaBoundary(gc, zoom);
+
         for (EnemyShip e : enemyService.getEnemies()) {
+            if (e.isHidden()) continue;
             if (e.getKind().isBoss()) boss = e;
 
             double sx = camera.toScreenX(e.getX());
             double sy = camera.toScreenY(e.getY());
-            double margin = 120 + e.getKind().reach * zoom;   // long enough for a beam
-            if (sx < -margin || sx > camera.getScreenW() + margin) continue;
-            if (sy < -margin || sy > camera.getScreenH() + margin) continue;
+            double margin = Math.max(14.0, e.getRadius() * zoom + 4.0);
+            if (sx < -margin || sx > camera.getScreenW() + margin
+                    || sy < -margin || sy > camera.getScreenH() + margin) {
+                drawIndicator(gc, e, player);
+                continue;
+            }
 
             drawShip(gc, e, sx, sy, e.getUnitScale() * zoom, t);
+            if (e.getKind() == EnemyKind.BOSS_FINAL && e.getRocketWarningTimer() > 0) {
+                drawRocketWarning(gc, e);
+            }
             if (!e.getKind().isBoss()) drawHealthBar(gc, e, sx, sy, zoom);
         }
 
         if (boss != null) drawBossBar(gc, boss);
+    }
+
+    private void drawFinalArenaBoundary(GraphicsContext gc, double zoom) {
+        double x = camera.toScreenX(enemyService.getFinalArenaX());
+        double y = camera.toScreenY(enemyService.getFinalArenaY());
+        double r = PhysicsConfig.FINAL_BATTLE_ARENA_RADIUS * zoom;
+        double pulse = 0.58 + 0.18 * Math.sin(System.nanoTime() * 1e-9 * 3.0);
+
+        gc.save();
+        gc.setStroke(Color.color(1.0, 0.22, 0.18, pulse));
+        gc.setLineWidth(2.0);
+        gc.setLineDashes(12, 8);
+        gc.strokeOval(x - r, y - r, r * 2, r * 2);
+        gc.setLineDashes(0);
+        gc.restore();
+    }
+
+    private void drawRocketWarning(GraphicsContext gc, EnemyShip boss) {
+        double x = camera.toScreenX(boss.getRocketTargetX());
+        double y = camera.toScreenY(boss.getRocketTargetY());
+        double pulse = 0.5 + 0.5 * Math.sin(System.nanoTime() * 1e-8);
+        gc.setStroke(Color.color(1.0, 0.18, 0.12, 0.55 + pulse * 0.35));
+        gc.setLineWidth(2);
+        gc.setLineDashes(5, 4);
+        gc.strokeOval(x - 24, y - 24, 48, 48);
+        gc.setLineDashes(0);
+        gc.strokeLine(x - 31, y, x + 31, y);
+        gc.strokeLine(x, y - 31, x, y + 31);
+        gc.setFill(Color.web("#ff6258"));
+        gc.setFont(Font.font("Courier New", FontWeight.BOLD, 11));
+        gc.setTextAlign(TextAlignment.CENTER);
+        gc.fillText("ROCKET LOCK — DODGE", x, y - 38);
+        gc.setTextAlign(TextAlignment.LEFT);
+    }
+
+    private void drawIndicator(GraphicsContext gc, EnemyShip enemy, Ship player) {
+        if (!enemy.isAlive() || enemy.isHidden()) return;
+        double dx = enemy.getX() - player.getX();
+        double dy = enemy.getY() - player.getY();
+        double distance = Math.hypot(dx, dy);
+
+        double centerX = camera.getScreenW() / 2.0;
+        double centerY = camera.getScreenH() / 2.0;
+        double halfW = centerX - 28;
+        double halfH = centerY - 28;
+        double sx = camera.toScreenX(enemy.getX()) - centerX;
+        double sy = camera.toScreenY(enemy.getY()) - centerY;
+        double scale = Math.min(halfW / Math.max(1e-6, Math.abs(sx)),
+                halfH / Math.max(1e-6, Math.abs(sy)));
+        double x = centerX + sx * scale;
+        double y = centerY + sy * scale;
+        Color marker = enemy.getKind().isBoss() ? INDICATOR_BOSS : INDICATOR_GRUNT;
+
+        gc.save();
+        gc.translate(x, y);
+        gc.rotate(Math.toDegrees(Math.atan2(sy, sx)));
+        gc.setFill(Color.color(0.03, 0.04, 0.08, 0.92));
+        gc.fillOval(-13, -13, 26, 26);
+        gc.setStroke(marker);
+        gc.setLineWidth(2);
+        gc.strokeOval(-13, -13, 26, 26);
+        gc.setFill(marker);
+        gc.beginPath();
+        gc.moveTo(9, 0);
+        gc.lineTo(-5, -6);
+        gc.lineTo(-3, 0);
+        gc.lineTo(-5, 6);
+        gc.closePath();
+        gc.fill();
+        gc.restore();
+
+        gc.setTextAlign(TextAlignment.CENTER);
+        gc.setFont(Font.font("Courier New", FontWeight.BOLD, 10));
+        gc.setFill(marker);
+        String title = enemy.getKind().title.isEmpty() ? "HOSTILE" : enemy.getKind().title;
+        gc.fillText(title, x, y + 25);
+        gc.setFill(Color.color(1, 1, 1, 0.95));
+        gc.fillText(Math.round(distance) + "u", x, y + 38);
+        gc.setTextAlign(TextAlignment.LEFT);
     }
 
     // ── ship dispatcher ──────────────────────────────────────────────────
@@ -101,8 +193,40 @@ public class EnemyRenderer {
             case BOSS_MID   -> drawDreadnought(gc, e, p, t);
             case BOSS_FINAL -> drawAnnihilator(gc, e, p, t);
         }
+        if (e.getKind() == EnemyKind.BOSS_FINAL && e.areShieldsEnabled()) {
+            drawShieldPieces(gc, e);
+        }
 
         gc.restore();
+    }
+
+    private void drawShieldPieces(GraphicsContext gc, EnemyShip enemy) {
+        int pieces = PhysicsConfig.ENEMY_SHIELD_PIECES;
+        double shieldAngle = enemy.getShieldDirection() - enemy.getAngle() - Math.PI / 2.0;
+        double halfArc = Math.PI / 4.0;
+        double radius = 23.0;
+
+        gc.setLineCap(StrokeLineCap.ROUND);
+        gc.setLineWidth(0.75);
+        for (int sector = 0; sector < 3; sector++) {
+            double center = switch (sector) {
+                case 0 -> shieldAngle;
+                case 1 -> shieldAngle + Math.PI / 2.0;
+                default -> shieldAngle - Math.PI / 2.0;
+            };
+            int litPieces = (int) Math.ceil(enemy.getShieldFraction(sector) * pieces);
+            for (int piece = 0; piece < pieces; piece++) {
+                double offset = ((piece + 0.5) / pieces * 2.0 - 1.0) * halfArc;
+                double angle = center + offset;
+                double inner = radius;
+                double outer = radius + 2.5;
+                double alpha = piece < litPieces ? 0.95 : 0.16;
+                gc.setStroke(piece < litPieces ? Color.color(0.30, 0.88, 1.0, alpha)
+                        : Color.color(0.32, 0.58, 0.68, alpha));
+                gc.strokeLine(Math.cos(angle) * inner, Math.sin(angle) * inner,
+                        Math.cos(angle) * outer, Math.sin(angle) * outer);
+            }
+        }
     }
 
     // ═════════════════════════════════════════════════════════════════════

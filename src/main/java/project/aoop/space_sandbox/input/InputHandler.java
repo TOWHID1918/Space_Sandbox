@@ -1,6 +1,7 @@
 package project.aoop.space_sandbox.input;
 
 import javafx.scene.Scene;
+import javafx.scene.Cursor;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.MouseButton;
 import javafx.scene.input.MouseEvent;
@@ -15,6 +16,7 @@ public class InputHandler {
     private final Set<KeyCode> held = new HashSet<>();
     private final Set<KeyCode> pressed = new HashSet<>();
     private final Set<KeyCode> released = new HashSet<>();
+    private Scene scene;
 
     private boolean mouseHeld                 = false;
     private boolean mouseJustPressed          = false;
@@ -24,6 +26,7 @@ public class InputHandler {
     private double  mouseX = 0, mouseY = 0;
 
     public void attach(Scene scene) {
+        this.scene = scene;
         scene.setOnKeyPressed(e -> {
             if (!held.contains(e.getCode())) pressed.add(e.getCode());
             held.add(e.getCode());
@@ -32,6 +35,10 @@ public class InputHandler {
             if (held.contains(e.getCode())) released.add(e.getCode());
             held.remove(e.getCode());
         });
+    }
+
+    public void setCursorHidden(boolean hidden) {
+        if (scene != null) scene.setCursor(hidden ? Cursor.NONE : Cursor.DEFAULT);
     }
 
     public void attachMouse(Scene scene) {
@@ -112,6 +119,7 @@ public class InputHandler {
 
     public boolean brake()     { return is(KeyCode.SPACE);  }
     public boolean boostKey()  { return is(KeyCode.SHIFT);  }
+    public boolean evasiveKey() { return is(KeyCode.V);     }
     public boolean mapKey()    { return is(KeyCode.M);      }
     public boolean closeMap()  { return is(KeyCode.ESCAPE); }
     public boolean leaveCoop() { return is(KeyCode.K);      }
@@ -131,6 +139,7 @@ public class InputHandler {
     public boolean crouchHeld() { return isHeld(KeyCode.S); }
     public boolean attackPressed() { return isPressed(KeyCode.P); }
     public boolean takeoffPressed() { return isPressed(KeyCode.I); }
+    public boolean landPressed() { return isPressed(KeyCode.F); }
 
     // ── mouse ────────────────────────────────────────────────────────────
 

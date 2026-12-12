@@ -3,11 +3,13 @@ package project.aoop.space_sandbox.engine;
 import javafx.animation.AnimationTimer;
 import org.springframework.stereotype.Component;
 import project.aoop.space_sandbox.camera.GameCamera;
+import project.aoop.space_sandbox.config.PhysicsConfig;
 import project.aoop.space_sandbox.entity.CelestialBody;
 import project.aoop.space_sandbox.entity.Moon;
 import project.aoop.space_sandbox.entity.Planet;
 import project.aoop.space_sandbox.entity.Ship;
 import project.aoop.space_sandbox.entity.ShipGeometry;
+import project.aoop.space_sandbox.entity.SpaceReturnPoint;
 import project.aoop.space_sandbox.entity.Star;
 import project.aoop.space_sandbox.input.InputHandler;
 import project.aoop.space_sandbox.network.NetworkService;
@@ -23,7 +25,6 @@ import project.aoop.space_sandbox.service.EnemyService;
 import project.aoop.space_sandbox.service.GameSession;
 import project.aoop.space_sandbox.service.LevelService;
 import project.aoop.space_sandbox.service.ShipService;
-import project.aoop.space_sandbox.config.PhysicsConfig;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -39,7 +40,7 @@ public class GameLoop extends AnimationTimer {
     private boolean escHeld       = false;
     private boolean leaveHeld     = false;
     private boolean mapKeyHeld    = false;
-    private boolean reloadHeld = false;
+    private boolean evasiveKeyWasHeld;
 
     // Set by JavaFXLauncher after the canvas is created
     private double canvasW = PhysicsConfig.PLATFORMER_VIEWPORT_WIDTH;
@@ -67,7 +68,6 @@ public class GameLoop extends AnimationTimer {
     private final MenuState        menuState;
     private final PauseState       pauseState;
     private final SpaceState       spaceState;
-    private final LandingPromptState landingPromptState;
     private final LandingAnimationState landingAnimationState;
     private final PlatformerState platformerState;
     private final TakeoffTransitionState takeoffTransitionState;
@@ -82,7 +82,6 @@ public class GameLoop extends AnimationTimer {
                     NetworkService networkService, GameSession gameSession,
                     TempMenu tempMenu, GameStateManager stateManager,
                     MenuState menuState, PauseState pauseState, SpaceState spaceState,
-                    LandingPromptState landingPromptState,
                     LandingAnimationState landingAnimationState,
                     PlatformerState platformerState,
                     TakeoffTransitionState takeoffTransitionState) {
@@ -108,7 +107,6 @@ public class GameLoop extends AnimationTimer {
         this.menuState        = menuState;
         this.pauseState       = pauseState;
         this.spaceState       = spaceState;
-        this.landingPromptState = landingPromptState;
         this.landingAnimationState = landingAnimationState;
         this.platformerState = platformerState;
         this.takeoffTransitionState = takeoffTransitionState;
@@ -127,6 +125,12 @@ public class GameLoop extends AnimationTimer {
 
         // ── Menu: nothing of the game runs ────────────────────────────────
         if (stateManager.isMenu()) {
+            boolean escapeDown = inputHandler.closeMap();
+            if (escapeDown && !escHeld) {
+                if (tempMenu.isOptionsOpen()) tempMenu.closeSettings();
+                else tempMenu.openSettings(false);
+            }
+            escHeld = escapeDown;
             menuState.update(canvasW, canvasH);
             menuState.render(canvasW, canvasH);
             menuState.clearFrameInput();
@@ -138,8 +142,12 @@ public class GameLoop extends AnimationTimer {
             pauseState.enter();
             if (inputHandler.closeMap()) {
                 if (!escHeld) {
-                    stateManager.resume();
-                    tempMenu.reset();
+                    if (tempMenu.isOptionsOpen()) {
+                        tempMenu.closeSettings();
+                    } else {
+                        stateManager.resume();
+                        tempMenu.reset();
+                    }
                     inputHandler.clearAllKeyState();
                     escHeld = true;
                 }
@@ -154,17 +162,6 @@ public class GameLoop extends AnimationTimer {
 
         // ── Destroyed: keep the last rendered frame frozen ────────────────
         if (gameState.getState() == GameState.State.DESTROYED) {
-            inputHandler.clearFrameState();
-            return;
-        }
-
-        if (gameState.getState() == GameState.State.LANDING_PROMPT) {
-            landingPromptState.update(canvasW, canvasH);
-            Planet planet = landingPromptState.getPlanet();
-            renderer.renderLandingPrompt(
-                    planet == null ? "" : planet.getName(),
-                    canvasW, canvasH,
-                    inputHandler.getMouseX(), inputHandler.getMouseY());
             inputHandler.clearFrameState();
             return;
         }
@@ -204,6 +201,7 @@ public class GameLoop extends AnimationTimer {
         if (gameState.getState() == GameState.State.TAKEOFF) {
             takeoffTransitionState.update(dt);
             renderer.renderTakeoff(
+                    shipService.getShip(),
                     platformerState.getPlanetName(),
                     takeoffTransitionState.getProgress(),
                     canvasW, canvasH);
@@ -233,8 +231,24 @@ public class GameLoop extends AnimationTimer {
 
         // ── 1. Input ──────────────────────────────────────────────────────
 
-        // Shift is held to boost. Releasing it stops the boost and immediately refuels.
+        // Shift drives the boost; V redirects existing drift away from danger.
         boostService.setHeld(inputHandler.boostKey());
+        boolean evasiveDown = inputHandler.evasiveKey();
+        if (evasiveDown && !evasiveKeyWasHeld) {
+            double angle = enemyService.getThreatAvoidanceAngle(ship);
+            if (Double.isNaN(angle)) {
+                double facing = ship.getAngle();
+                double forward = inputHandler.forwardAxis();
+                double strafe = inputHandler.strafeAxis();
+                double f = forward >= 0 ? forward : forward * PhysicsConfig.REVERSE_POWER;
+                double s = strafe * PhysicsConfig.STRAFE_POWER;
+                double dx = f * Math.cos(facing) - s * Math.sin(facing);
+                double dy = f * Math.sin(facing) + s * Math.cos(facing);
+                angle = Math.hypot(dx, dy) > 1e-6 ? Math.atan2(dy, dx) : facing;
+            }
+            shipService.evasiveDrift(Math.cos(angle), Math.sin(angle));
+        }
+        evasiveKeyWasHeld = evasiveDown;
 
         // M = open / close the map (clicking the minimap still works too)
         if (inputHandler.mapKey()) {
@@ -245,6 +259,7 @@ public class GameLoop extends AnimationTimer {
         double  my          = inputHandler.getMouseY();
         boolean overMinimap = minimapRenderer.isClickOnMinimap(mx, my, canvasW, canvasH);
         boolean mapOpen     = solarSystemMap.isOpen();
+        inputHandler.setCursorHidden(!mapOpen && !overMinimap);
 
         // The MOUSE aims the ship. Not while the map is open or the cursor is on the minimap.
         if (inputHandler.hasMouse() && !mapOpen && !overMinimap) {
@@ -286,15 +301,14 @@ public class GameLoop extends AnimationTimer {
             combatService.toggleWeaponMode();
         }
 
-        // R = reload (the magazine also reloads by itself when it runs empty)
-        if (inputHandler.reloadKey()) {
-            if (!reloadHeld) { combatService.reload(); reloadHeld = true; }
-        } else { reloadHeld = false; }
 
-        // L = level up, P = level down. In co-op only the host decides the shared level.
+        // Development controls: L and P change the level at any time.
         if (!networkService.isClient()) {
             if (inputHandler.levelUp()) {
-                if (!levelUpHeld) { levelService.levelUp(); levelUpHeld = true; }
+                if (!levelUpHeld) {
+                    levelService.levelUp();
+                    levelUpHeld = true;
+                }
             } else { levelUpHeld = false; }
 
             if (inputHandler.levelDown()) {
@@ -334,16 +348,6 @@ public class GameLoop extends AnimationTimer {
         bodies.add(star);
         bodies.addAll(planets);
         shipService.update(bodies, dt);
-
-        // Planet gates open the landing prompt before combat/collision systems run.
-        for (Planet p : planets) {
-            if (p.getGate() != null
-                    && p.getGate().contains(ship.getX(), ship.getY())) {
-                landingPromptState.enter(p);
-                inputHandler.clearFrameState();
-                return;
-            }
-        }
 
         // ── 4. Co-op: apply what the partner sent, publish where we are ───
         networkService.update(dt, ship, engineOn);
@@ -385,6 +389,18 @@ public class GameLoop extends AnimationTimer {
 
         // ── 7. Camera locks onto the ship ─────────────────────────────────
         camera.follow(ship.getX(), ship.getY(), dt);
+        boolean zoomLock = enemyService.hasEnemyWithin(ship, PhysicsConfig.ENEMY_INDICATOR_RANGE)
+                || AsteroidService.isInsideBelt(ship.getX(), ship.getY());
+        camera.setZoomLock(zoomLock, PhysicsConfig.CAMERA_LOCK_ZOOM);
+        camera.update(dt);
+
+        Planet nearbyGate = renderer.getNearbyPlanetGate(ship);
+        if (nearbyGate != null && inputHandler.landPressed()) {
+            landingAnimationState.enter(
+                    nearbyGate, SpaceReturnPoint.from(nearbyGate, ship));
+            inputHandler.clearFrameState();
+            return;
+        }
 
         // ── 8. Render ─────────────────────────────────────────────────────
         renderer.render(ship, engineOn);
@@ -396,6 +412,7 @@ public class GameLoop extends AnimationTimer {
     // One place for every death: tell the partner, pause, draw a last frame with the overlay
     private void destroyShip(Ship ship, String message) {
         ship.crash();
+        inputHandler.setCursorHidden(false);
         networkService.publishLocal(ship, false);
         gameState.setState(GameState.State.DESTROYED);
         System.out.println(message);

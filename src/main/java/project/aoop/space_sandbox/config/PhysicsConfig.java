@@ -37,9 +37,10 @@ public class PhysicsConfig {
     public static final double PLATFORMER_LEVEL_HEIGHT = 720.0;
     public static final double PLATFORMER_PIT_RESET_MARGIN = 200.0;
     public static final double GATE_REARM_DISTANCE = 50.0;
-    public static final double PLANET_GATE_OFFSET = 55.0;
-    public static final double PLANET_GATE_COLLISION_RADIUS = 10.0;
-    public static final double PLANET_GATE_NUDGE_MARGIN = 18.0;
+    public static final double PLANET_GATE_OFFSET = 5.0;
+    public static final double PLANET_GATE_COLLISION_RADIUS = 3.0;
+    public static final double PLANET_GATE_INTERACTION_RADIUS = 12.0;
+    public static final double PLANET_GATE_NUDGE_MARGIN = 10.0;
     public static final double PLATFORMER_VIEWPORT_WIDTH = 1280.0;
     public static final double PLATFORMER_VIEWPORT_HEIGHT = 720.0;
     public static final double PLATFORMER_PLAYER_WIDTH = 28.0;
@@ -106,17 +107,38 @@ public class PhysicsConfig {
     public static final double ACCEL_TIME        = 3.0;   // seconds to reach top speed from a standstill
     public static final double COAST_TIME        = 6.0;   // seconds to coast from top speed to a stop
 
-    // ── Boost (Shift) ────────────────────────────────────────────────────
-    public static final double BOOST_FACTOR      = 1.5;   // boost speed = level top speed x this (level 1: 8 -> 12 u/s)
-    public static final double BOOST_ACCEL_MULT  = 2.5;   // extra acceleration while boosting
-    public static final double BOOST_BLEED_TIME  = 2.5;   // seconds to ease from boost speed back to top speed
-    public static final double BOOST_DURATION    = 5.0;   // seconds of boost from a full tank
-    public static final double BOOST_REFUEL_TIME = 12.0;  // seconds to refill from empty
+    // ── Boost and evasive drift ─────────────────────────────────────────
+    public static final double BOOST_FACTOR = 1.5;
+    public static final double BOOST_ACCEL_MULT = 2.5;
+    public static final double BOOST_BLEED_TIME = 2.5;
+    public static final double BOOST_DURATION = 5.0;
+    public static final double BOOST_REFUEL_TIME = 12.0;
+    public static final double EVASIVE_FUEL_COST = 0.10;  // tank fraction spent per dodge
+    public static final double EVASIVE_COOLDOWN = 1.0;    // minimum seconds between dodges
+    public static final double EVASIVE_REFUEL_TIME = 12.0; // seconds to refill from empty
+    public static final double EVASIVE_BURST_DURATION = 0.18; // seconds to show the dodge effect
+    public static final double EVASIVE_DODGE_LOOKAHEAD = 1.25; // seconds ahead to check incoming plasma paths
+    public static final double EVASIVE_DODGE_CLEARANCE = 4.5; // extra world-unit margin around the ship
+    public static final double EVASIVE_LASER_WARNING = 1.5; // dodge lasers this long before their charge completes
 
-    // Level-indexed values. Index 0 is unused; current values are preserved
-    // for every level because the existing ship physics uses the constants above.
+    // ── Venus opening encounter ──────────────────────────────────────────
+    public static final double VENUS_GRUNT_HEALTH_MULTIPLIER = 0.75; // soften the first enemy wave
+    public static final double VENUS_GRUNT_DAMAGE_MULTIPLIER = 0.65; // reduce first-level plasma damage
+    public static final double VENUS_ENEMY_SURFACE_CLEARANCE_MIN = 15.0; // closest opening grunt hull clearance from Venus
+    public static final double VENUS_ENEMY_SURFACE_CLEARANCE_MAX = 20.0; // farthest opening grunt hull clearance from Venus
+    public static final double VENUS_ENEMY_PREFERRED_MIN = 4.0; // avoid crowding the player
+    public static final double VENUS_ENEMY_PREFERRED_MAX = 9.0; // close enough to keep opening combat active
+
+    // ── Annihilator shields ──────────────────────────────────────────────
+    public static final double ENEMY_SHIELD_TURN_RATE = 2.4; // radians per second the shield sectors track the player
+    public static final int ENEMY_SHIELD_PIECES = 10;        // visible pieces in each Annihilator shield sector
+    public static final double ENEMY_INDICATOR_RANGE = 100.0; // distance for automatic combat camera zoom
+    public static final double FINAL_BATTLE_ARENA_RADIUS = 220.0; // Earth-centered radius players and enemies cannot cross
+    public static final double FINAL_BATTLE_ARENA_MARGIN = 0.25; // inset to avoid collision-edge and rounding escapes
+
+    // Level-indexed values. Index 0 is unused; level 1 is slightly stronger for a smoother opening.
     public static final double[] SPEED_LIMITS = {
-            0.0, 8.0, 10.0, 12.0, 28.0, 45.0, 60.0, 75.0, 90.0
+            0.0, 10.0, 10.0, 12.0, 28.0, 45.0, 60.0, 75.0, 90.0
     };
     public static final double[] THRUST_POWERS = {
             0.0, SHIP_THRUST, SHIP_THRUST, SHIP_THRUST,
@@ -125,6 +147,11 @@ public class PhysicsConfig {
 
     // ── Camera ───────────────────────────────────────────────────────────
     public static final double CAMERA_ZOOM        = 0.9;
+    public static final double CAMERA_BASE_ZOOM   = 50.0; // initial zoom used as the 1.0x HUD reference
+    public static final double CAMERA_LOCK_ZOOM   = 25.0; // 0.5x zoom for nearby combat and the asteroid belt
+    public static final double CAMERA_MIN_ZOOM    = 10.0; // smallest manual zoom
+    public static final double CAMERA_MAX_ZOOM    = 200.0; // largest manual zoom
+    public static final double CAMERA_ZOOM_SMOOTH = 8.0; // interpolation rate for wheel and automatic zoom changes
 
     // ── Sun ──────────────────────────────────────────────────────────────
     public static final double SUN_MASS           = 50000;
@@ -216,14 +243,14 @@ public class PhysicsConfig {
     public static final double NEPTUNE_START_ANGLE    = 5.1;
 
     // ── Fire rate cooldown per level (seconds between shots) ─────────────
-    // Level 1: slow single shots. Level 8: rapid fire
+    // Level 1 starts with a quicker cadence; level 8 remains the fastest.
     public static final double[] FIRE_RATES = {
             0.0,   // index 0 unused
-            0.40,  // Level 1 — slow
+            0.32,  // Level 1 — faster opening fire
             0.32,  // Level 2
             0.26,  // Level 3
             0.20,  // Level 4
-            0.16,  // Level 5 — laser starts here
+            0.16,  // Level 5 — Saturn
             0.12,  // Level 6
             0.10,  // Level 7
             0.08,  // Level 8 — rapid fire
@@ -242,7 +269,7 @@ public class PhysicsConfig {
     };
 
     // ── Weapons per level ────────────────────────────────────────────────
-// Seconds to charge the laser from 0 to 100% (it unlocks at level 5, and gets quicker after)
+    // Seconds to charge the laser from 0 to 100% after the Jupiter Warden unlocks it.
     public static final double[] CHARGE_TIMES   = {0, 10.0, 10.0, 10.0, 10.0, 10.0, 8.0, 6.0, 4.0};
 
     // Bullets per magazine: bigger as the fire rate speeds up

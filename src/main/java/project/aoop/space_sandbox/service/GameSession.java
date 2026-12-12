@@ -77,6 +77,6 @@ public class GameSession {
         boostService.reset();
         enemyService.reset();
         combatService.resetWeapons();
-        for (int guard = 0; guard < 10 && levelService.getLevel() > 1; guard++) levelService.levelDown();
+        levelService.resetProgression();
     }
 }

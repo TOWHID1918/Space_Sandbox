@@ -41,6 +41,12 @@ public class PlanetGate {
         return distanceTo(shipX, shipY) <= collisionRadius;
     }
 
+    public boolean isWithinInteractionRange(double shipX, double shipY) {
+        if (disarmed) return false;
+        return distanceTo(shipX, shipY)
+                <= PhysicsConfig.PLANET_GATE_INTERACTION_RADIUS;
+    }
+
     public void disarm() {
         disarmed = true;
         movedAway = false;
