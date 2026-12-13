@@ -9,6 +9,7 @@ import project.aoop.space_sandbox.entity.RemoteShip;
 import project.aoop.space_sandbox.entity.Ship;
 import project.aoop.space_sandbox.entity.ShipGeometry;
 import project.aoop.space_sandbox.entity.Star;
+import project.aoop.space_sandbox.physics.RayCircleIntersection;
 
 import java.util.ArrayList;
 import java.util.Iterator;
@@ -39,11 +40,6 @@ public class CombatService {
     private boolean charging      = false;
     private boolean laserMode     = false;
 
-    // magazine
-    private int     ammo;
-    private int     lastCapacity;
-    private boolean reloading   = false;
-    private double  reloadTimer = 0;
     private double  fireBuffer  = 0;    // a pending shot, waiting for the gun to be ready
 
 
@@ -53,8 +49,6 @@ public class CombatService {
         this.remoteShip = remoteShip;
         solids.add(star);
         solids.addAll(planets);
-        lastCapacity = levelService.getMagazineSize();
-        ammo = lastCapacity;
     }
 
     public void setFireListener(Consumer<Bullet> listener) { this.fireListener = listener; }
@@ -92,47 +86,13 @@ public class CombatService {
         }
     }
 
-    // ── Reload ───────────────────────────────────────────────────────────
-
-    /** R key: reload early. */
-    public void reload() {
-        startReload();
-    }
-
-    private void startReload() {
-        if (reloading || ammo >= levelService.getMagazineSize()) return;
-        reloading   = true;
-        reloadTimer = 0;
-    }
-
-    private void updateReload(double dt) {
-        if (!reloading) return;
-        reloadTimer += dt;
-        if (reloadTimer >= levelService.getReloadTime()) {
-            ammo        = levelService.getMagazineSize();
-            reloading   = false;
-            reloadTimer = 0;
-        }
-    }
-
-    // a level change resizes the magazine: leveling up brings the extra rounds with it
-    private void syncMagazine() {
-        int capacity = levelService.getMagazineSize();
-        if (capacity > lastCapacity) ammo += capacity - lastCapacity;
-        ammo = Math.min(ammo, capacity);
-        lastCapacity = capacity;
-    }
-
-    /** New game: full magazine, nothing in the air. */
+    /** New game: clear projectiles and reset weapon timing. */
     public void resetWeapons() {
-        lastCapacity = levelService.getMagazineSize();
-        ammo         = lastCapacity;
-        reloading    = false;
-        reloadTimer  = 0;
         fireBuffer   = 0;
         shootCooldown = 0;
         charging     = false;
         chargeLevel  = 0;
+        laserMode    = false;
         bullets.clear();
         impacts.clear();
     }
@@ -140,8 +100,14 @@ public class CombatService {
     // ── Firing ───────────────────────────────────────────────────────────
 
     private void spawnBullet(Ship ship) {
-        double[] m     = ShipGeometry.toWorld(ship,
-                ShipGeometry.BULLET_MUZZLE_X, ShipGeometry.BULLET_MUZZLE_Y);
+        spawnBullet(ship, ShipGeometry.BULLET_MUZZLE_X, ShipGeometry.BULLET_MUZZLE_Y);
+        spawnBullet(ship, ShipGeometry.SECOND_BULLET_MUZZLE_X, ShipGeometry.SECOND_BULLET_MUZZLE_Y);
+        shootCooldown = levelService.getFireRateCooldown();
+        bulletFlash   = 1.0;
+    }
+
+    private void spawnBullet(Ship ship, double muzzleX, double muzzleY) {
+        double[] m = ShipGeometry.toWorld(ship, muzzleX, muzzleY);
         double   speed = bulletSpeed();          // speed relative to the ship
         double   a     = ship.getAngle();
 
@@ -153,12 +119,7 @@ public class CombatService {
         Bullet b = Bullet.plasma(m[0], m[1], vx, vy, a, BULLET_RANGE / speed);
         bullets.add(b);
 
-        ammo--;
-        shootCooldown = levelService.getFireRateCooldown();
-        bulletFlash   = 1.0;
         notifyFired(b);
-
-        if (ammo <= 0) startReload();            // an empty magazine reloads by itself
     }
 
     private void fireChargedLaser(Ship ship) {
@@ -201,9 +162,6 @@ public class CombatService {
         if (shootCooldown > 0) shootCooldown -= dt;
         if (bulletFlash > 0)   bulletFlash = Math.max(0, bulletFlash - dt * 8.0);
 
-        syncMagazine();
-        updateReload(dt);
-
         Ship ghost = remoteShip.getGhost();
 
         Iterator<Bullet> it = bullets.iterator();
@@ -225,12 +183,11 @@ public class CombatService {
         // Spawn AFTER the ship moved, so the shot appears exactly at the barrel.
         // A held click slightly before the gun is ready is remembered for a moment.
         if (fireBuffer > 0) {
-            if (!reloading && ammo > 0 && shootCooldown <= 0) {
+            if (shootCooldown <= 0) {
                 spawnBullet(ship);
                 fireBuffer = 0;
             } else {
                 fireBuffer -= dt;
-                if (!reloading && ammo <= 0) startReload();   // clicking on an empty magazine reloads
             }
         }
 
@@ -298,16 +255,10 @@ public class CombatService {
         for (CelestialBody body : solids) {
             if (bodyContains(body, owner.getX(), owner.getY())) continue;
 
-            double fx = b.getX() - body.getX();
-            double fy = b.getY() - body.getY();
-            double r  = body.getRadius();
-            double c  = fx * fx + fy * fy - r * r;
-            if (c <= 0) { best = 0; break; }            // muzzle already inside a body
-
-            double bq   = fx * dirX + fy * dirY;
-            double disc = bq * bq - c;
-            if (disc < 0) continue;
-            double t = -bq - Math.sqrt(disc);
+            double t = RayCircleIntersection.distance(
+                    b.getX(), b.getY(), dirX, dirY,
+                    body.getX(), body.getY(), body.getRadius());
+            if (t == 0) { best = 0; break; }
             if (t >= 0 && t < best) best = t;
         }
         b.setBeamLength(best);
@@ -327,6 +278,8 @@ public class CombatService {
 
     private boolean shouldUseLaser() { return levelService.hasLaser() && laserMode; }
 
+    public boolean isLaserBarrelVisible() { return shouldUseLaser(); }
+
     // only YOUR beams count for the one-at-a-time rule
     private boolean laserActive() {
         for (Bullet b : bullets) if (b.isLaser() && !b.isRemote()) return true;
@@ -343,10 +296,5 @@ public class CombatService {
     public boolean      isLaserMode()    { return shouldUseLaser(); }
     public boolean      isFullyCharged() { return chargeLevel >= 1.0; }
 
-    public int     getAmmo()          { return ammo; }
-    public int     getMagazineSize()  { return levelService.getMagazineSize(); }
-    public boolean isReloading()      { return reloading; }
-    public double  getReloadProgress() {
-        return reloading ? Math.min(1.0, reloadTimer / levelService.getReloadTime()) : 0;
-    }
+    public boolean usesUnlimitedAmmo(){ return true; }
 }

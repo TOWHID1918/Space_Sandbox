@@ -1,6 +1,8 @@
 package project.aoop.space_sandbox.service;
 
 import org.springframework.stereotype.Service;
+import org.springframework.beans.factory.annotation.Autowired;
+import project.aoop.space_sandbox.config.PhysicsConfig;
 import project.aoop.space_sandbox.entity.Bullet;
 import project.aoop.space_sandbox.entity.CelestialBody;
 import project.aoop.space_sandbox.entity.EnemyKind;
@@ -11,6 +13,7 @@ import project.aoop.space_sandbox.entity.Planet;
 import project.aoop.space_sandbox.entity.Ship;
 import project.aoop.space_sandbox.entity.ShipGeometry;
 import project.aoop.space_sandbox.entity.Star;
+import project.aoop.space_sandbox.physics.RayCircleIntersection;
 
 import java.util.ArrayList;
 import java.util.Iterator;
@@ -38,10 +41,8 @@ public class EnemyService {
 
     // ── weapons ──
     private static final double AIM_TOLERANCE  = 0.12;   // rad
-    private static final double BULLET_SPEED   = 26.0;
+    private static final double BULLET_SPEED_FACTOR = 1.6;
     private static final double BULLET_RADIUS  = 0.15;
-    private static final double ALERT_TIME     = 10.0;   // seconds a squad stays alerted
-
     // ── aiming: accurate once, then they must re-aim ──
     private static final double LASER_LOCK_TIME = 1.0;   // beam direction freezes this long before it fires
     private static final double BEAM_REACT      = 0.35;  // after firing, beam stays put this long before it adjusts
@@ -50,7 +51,7 @@ public class EnemyService {
     private static final double TETHER_GRUNT            = 120.0;  // max distance beyond the planet's gravity radius
     private static final double TETHER_BOSS             = 160.0;
     private static final double TETHER_PERSISTENT_EXTRA = 60.0;   // Neptune / Earth squads roam a bit further
-    private static final double ENGAGE_MARGIN           = 60.0;   // they start hunting this far outside their zone
+    private static final double PLANET_STATION_CLEARANCE = 20.0;
 
     private static final boolean HEAL_ON_NEW_SECTOR = true;       // full health when a new sector begins
 
@@ -65,25 +66,37 @@ public class EnemyService {
     private final List<Planet>        planets;
     private final CombatService       combat;
     private final LevelService        levelService;
+    private final DifficultySettings  difficultySettings;
     private final Random              rng = new Random();
 
     private EnemySector sector;               // null on safe levels
     private Planet      sectorPlanet;
     private int         spawnedLevel = -1;
     private double      clock        = 0;
-    private double      alertTimer   = 0;
     private double      playerDmgCarry = 0;
     private boolean     playerKilled = false;
     private boolean     finalBossDefeated = false;
     private boolean     clearedReported   = false;
+    private boolean     finalArenaActive;
+    private boolean     sectorEngaged;
+    private boolean     previousPlayerPositionKnown;
+    private double      previousPlayerX;
+    private double      previousPlayerY;
 
+    @Autowired
     public EnemyService(CombatService combat, LevelService levelService,
-                        Star star, List<Planet> planets) {
+                        DifficultySettings difficultySettings, Star star, List<Planet> planets) {
         this.combat       = combat;
         this.levelService = levelService;
+        this.difficultySettings = difficultySettings;
         this.planets      = planets;
         solids.add(star);
         solids.addAll(planets);
+    }
+
+    public EnemyService(CombatService combat, LevelService levelService,
+                        Star star, List<Planet> planets) {
+        this(combat, levelService, new DifficultySettings(), star, planets);
     }
 
     // ── Frame update ─────────────────────────────────────────────────────
@@ -91,34 +104,50 @@ public class EnemyService {
     public void update(double dt, Ship ship) {
         clock += dt;
         syncSector(ship);
-        if (alertTimer > 0) alertTimer -= dt;
-
+        updateSectorEngagement(ship);
+        updateFinalArena(ship);
+        if (finalArenaActive) confinePlayerToArena(ship);
         for (EnemyShip e : enemies) {
             e.tick(dt);
+            if (e.isHidden()) continue;
             think(e, ship, dt);
+            double previousX = e.getX();
+            double previousY = e.getY();
             e.move(dt);
-            pushOutOfBodies(e);
+            pushOutOfBodies(e, previousX, previousY);
             tether(e);
+            pushOutOfBodies(e);
         }
 
         enemies.addAll(pendingSpawns);
         pendingSpawns.clear();
+        updateBossIntermissions(ship);
+        if (finalArenaActive) {
+            for (EnemyShip enemy : enemies) confineEnemyToArena(enemy);
+        }
 
         resolveBulletHits(ship, dt);
         removeDead();
+        if (finalBossDefeated) finalArenaActive = false;
+        previousPlayerX = ship.getX();
+        previousPlayerY = ship.getY();
+        previousPlayerPositionKnown = true;
     }
 
     /** Call when the game restarts (GameSession reset / leaveToMenu). */
     public void reset() {
         enemies.clear();
+        pendingSpawns.clear();
         combat.getBullets().removeIf(Bullet::isEnemy);
         sector = null;
         spawnedLevel = -1;
-        alertTimer = 0;
         playerDmgCarry = 0;
         playerKilled = false;
         finalBossDefeated = false;
         clearedReported = false;
+        finalArenaActive = false;
+        sectorEngaged = false;
+        previousPlayerPositionKnown = false;
     }
 
     // ── Sector spawning (follows the level) ──────────────────────────────
@@ -127,11 +156,15 @@ public class EnemyService {
         int lvl = levelService.getLevel();
         if (lvl == spawnedLevel) return;
         spawnedLevel = lvl;
+        previousPlayerPositionKnown = false;
+        finalArenaActive = false;
+        sectorEngaged = false;
+        finalBossDefeated = false;
         if (HEAL_ON_NEW_SECTOR && ship.getHealth() > 0) ship.setHealth(100);
 
         enemies.clear();
+        pendingSpawns.clear();
         combat.getBullets().removeIf(Bullet::isEnemy);
-        alertTimer = 0;
         clearedReported = false;
 
         sector = EnemySector.forLevel(lvl);
@@ -142,6 +175,83 @@ public class EnemyService {
             }
             if (sectorPlanet == null) { sector = null; return; }
             spawnSector();
+        }
+    }
+
+    private void updateFinalArena(Ship ship) {
+        if (!levelService.isBossLevel() || finalBossDefeated || sectorPlanet == null
+                || !"Earth".equalsIgnoreCase(sectorPlanet.getName())) {
+            finalArenaActive = false;
+            return;
+        }
+
+        boolean bossAlive = false;
+        for (EnemyShip enemy : enemies) {
+            if (enemy.getKind() == EnemyKind.BOSS_FINAL && enemy.isAlive()) {
+                bossAlive = true;
+                break;
+            }
+        }
+        if (!bossAlive) {
+            finalArenaActive = false;
+            return;
+        }
+        if (!finalArenaActive) {
+            double dx = ship.getX() - sectorPlanet.getX();
+            double dy = ship.getY() - sectorPlanet.getY();
+            double radius = PhysicsConfig.FINAL_BATTLE_ARENA_RADIUS;
+            finalArenaActive = dx * dx + dy * dy <= radius * radius
+                    || (previousPlayerPositionKnown && segmentIntersectsCircle(
+                    previousPlayerX, previousPlayerY, ship.getX(), ship.getY(),
+                    sectorPlanet.getX(), sectorPlanet.getY(), radius));
+        }
+    }
+
+    private static boolean segmentIntersectsCircle(double x0, double y0, double x1, double y1,
+                                                   double cx, double cy, double radius) {
+        double dx = x1 - x0, dy = y1 - y0;
+        double lengthSquared = dx * dx + dy * dy;
+        double t = lengthSquared < 1e-12 ? 0
+                : ((cx - x0) * dx + (cy - y0) * dy) / lengthSquared;
+        t = Math.max(0, Math.min(1, t));
+        double nearestX = x0 + dx * t - cx;
+        double nearestY = y0 + dy * t - cy;
+        return nearestX * nearestX + nearestY * nearestY <= radius * radius;
+    }
+
+    private void confinePlayerToArena(Ship ship) {
+        double dx = ship.getX() - sectorPlanet.getX();
+        double dy = ship.getY() - sectorPlanet.getY();
+        double distance = Math.hypot(dx, dy);
+        double limit = Math.max(0, PhysicsConfig.FINAL_BATTLE_ARENA_RADIUS
+                - ShipGeometry.COLLISION_RADIUS - PhysicsConfig.FINAL_BATTLE_ARENA_MARGIN);
+        if (distance <= limit || distance < 1e-9) return;
+
+        double nx = dx / distance, ny = dy / distance;
+        ship.setX(sectorPlanet.getX() + nx * limit);
+        ship.setY(sectorPlanet.getY() + ny * limit);
+        double outwardSpeed = ship.getVx() * nx + ship.getVy() * ny;
+        if (outwardSpeed > 0) {
+            ship.setVx(ship.getVx() - outwardSpeed * nx);
+            ship.setVy(ship.getVy() - outwardSpeed * ny);
+        }
+    }
+
+    private void confineEnemyToArena(EnemyShip enemy) {
+        double dx = enemy.getX() - sectorPlanet.getX();
+        double dy = enemy.getY() - sectorPlanet.getY();
+        double distance = Math.hypot(dx, dy);
+        double limit = Math.max(0, PhysicsConfig.FINAL_BATTLE_ARENA_RADIUS
+                - enemy.getRadius() - PhysicsConfig.FINAL_BATTLE_ARENA_MARGIN);
+        if (distance <= limit || distance < 1e-9) return;
+
+        double nx = dx / distance, ny = dy / distance;
+        enemy.setX(sectorPlanet.getX() + nx * limit);
+        enemy.setY(sectorPlanet.getY() + ny * limit);
+        double outwardSpeed = enemy.getVx() * nx + enemy.getVy() * ny;
+        if (outwardSpeed > 0) {
+            enemy.setVx(enemy.getVx() - outwardSpeed * nx);
+            enemy.setVy(enemy.getVy() - outwardSpeed * ny);
         }
     }
 
@@ -163,18 +273,31 @@ public class EnemyService {
 
     private EnemyShip newShip(EnemyKind kind, int index, int total) {
         Planet p = sectorPlanet;
-        double ang = rng.nextDouble() * Math.PI * 2;
-        double r = kind.isBoss() ? p.getGravityRadius() + 70
-                : p.getGravityRadius() + 25 + rng.nextDouble() * 45;
+        boolean venusOpeningGrunt = spawnedLevel == 1 && kind == EnemyKind.GRUNT;
+        double ang = venusOpeningGrunt ? index * Math.PI * 2 / Math.max(1, total)
+                : rng.nextDouble() * Math.PI * 2;
+        double clearance = venusOpeningGrunt
+                ? PhysicsConfig.VENUS_ENEMY_SURFACE_CLEARANCE_MIN
+                + rng.nextDouble() * (PhysicsConfig.VENUS_ENEMY_SURFACE_CLEARANCE_MAX
+                - PhysicsConfig.VENUS_ENEMY_SURFACE_CLEARANCE_MIN)
+                : 0.0;
+        double enemyRadius = EnemyShip.BASE_RADIUS * kind.scale;
+        double r = venusOpeningGrunt ? p.getRadius() + enemyRadius + clearance
+                : p.getRadius() + enemyRadius + PLANET_STATION_CLEARANCE;
+        double x = p.getX() + Math.cos(ang) * r;
+        double y = p.getY() + Math.sin(ang) * r;
         EnemyShip e = new EnemyShip(kind,
-                p.getX() + Math.cos(ang) * r, p.getY() + Math.sin(ang) * r,
-                rng.nextDouble() * Math.PI * 2, rng.nextBoolean() ? 1 : -1);
+                x, y, rng.nextDouble() * Math.PI * 2, rng.nextBoolean() ? 1 : -1);
         double rate = (rng.nextBoolean() ? 1 : -1) * PATROL_RATE * (kind.isBoss() ? 0.5 : 1.0);
-        e.setHome(ang, r, rate);
+        double homeX = x - p.getX(), homeY = y - p.getY();
+        e.setHome(Math.atan2(homeY, homeX), Math.hypot(homeX, homeY), rate);
         e.setSlot(index * Math.PI * 2 / Math.max(1, total));
         e.setRangeBias(kind.isBoss() ? 0 : -4 + rng.nextDouble() * 10);
         e.setLaserCooldown(2.0 + rng.nextDouble() * 8.0);   // stagger the first beams
-        if (!kind.isBoss()) e.scaleHealth(1.0 + 0.15 * (spawnedLevel - 1));
+        e.setShieldsEnabled(kind == EnemyKind.BOSS_FINAL && difficultySettings.areBossShieldsEnabled());
+        double levelHealth = kind.isBoss() ? 1.0 : 1.0 + 0.15 * (spawnedLevel - 1);
+        if (venusOpeningGrunt) levelHealth *= PhysicsConfig.VENUS_GRUNT_HEALTH_MULTIPLIER;
+        e.scaleHealth(levelHealth * difficultySettings.getEnemyHealthMultiplier());
         return e;
     }
 
@@ -191,6 +314,10 @@ public class EnemyService {
 
     private void think(EnemyShip e, Ship ship, double dt) {
         EnemyKind k = e.getKind();
+        if (k == EnemyKind.BOSS_FINAL && ship.getHealth() > 0) {
+            e.trackShieldsToward(ship.getX(), ship.getY(), dt,
+                    project.aoop.space_sandbox.config.PhysicsConfig.ENEMY_SHIELD_TURN_RATE);
+        }
         boolean playerAlive = ship.getHealth() > 0;
         double dx = ship.getX() - e.getX();
         double dy = ship.getY() - e.getY();
@@ -201,20 +328,18 @@ public class EnemyService {
 
         // who is hunting? Only while the player is inside THIS planet's zone
         double tether = tetherRadius(e);
-        double pdx = ship.getX() - sectorPlanet.getX();
-        double pdy = ship.getY() - sectorPlanet.getY();
-        boolean playerInZone = Math.hypot(pdx, pdy) <= tether + ENGAGE_MARGIN;
         boolean persistent = sector.persistent();
-        double aggro = persistent ? 700 : (k.isBoss() ? 400 : 170);
-        boolean sees = playerAlive && playerInZone && dist <= aggro;
-        if (sees && sector.shareAlert()) alertTimer = ALERT_TIME;
-        boolean hunting = playerAlive && playerInZone && (sees || (alertTimer > 0 && dist <= 800));
+        boolean hunting = playerAlive && sectorEngaged;
 
         double baseMax  = k.maxSpeed * sector.speedMult()
                 * (k == EnemyKind.BOSS_FINAL && e.getPhase() >= 3 ? 1.25 : 1.0);
         double maxSpeed = baseMax;
         double prefMin  = k.prefMin + e.getRangeBias();
         double prefMax  = k.prefMax + e.getRangeBias();
+        if (spawnedLevel == 1 && k == EnemyKind.GRUNT) {
+            prefMin = PhysicsConfig.VENUS_ENEMY_PREFERRED_MIN;
+            prefMax = PhysicsConfig.VENUS_ENEMY_PREFERRED_MAX;
+        }
         LaserState ls   = e.getLaserState();
 
         double mvx, mvy, aim;
@@ -280,7 +405,7 @@ public class EnemyService {
             } else {
                 boolean opener = sector.accurateOpener() && e.isOpenerReady();
                 if (opener || e.getAimRefresh() <= 0) {
-                    double flight = dist / BULLET_SPEED;
+                    double flight = dist / bulletSpeed();
                     e.setAimPoint(ship.getX() + (ship.getVx() - e.getVx()) * flight * acc,
                             ship.getY() + (ship.getVy() - e.getVy()) * flight * acc);
                     e.setAimRefresh(reactionFor(e));
@@ -309,11 +434,11 @@ public class EnemyService {
                 mvy += sy / d * push;
             }
         }
-        // near the edge of the zone, steer back toward the planet
+        // While engaged, keep the chase within the sector's wider leash.
         double ex = e.getX() - sectorPlanet.getX(), ey = e.getY() - sectorPlanet.getY();
         double ed = Math.max(1e-6, Math.hypot(ex, ey));
         double over = ed - (tether - 20.0);
-        if (over > 0) {
+        if (sectorEngaged && over > 0) {
             double pull = Math.min(1.0, over / 20.0) * baseMax;
             mvx -= ex / ed * pull;
             mvy -= ey / ed * pull;
@@ -341,7 +466,7 @@ public class EnemyService {
         // weapons
         updateLaser(e, ship, hunting, dist, dt);
 
-        double tol = k.isBoss() ? 0.3 : AIM_TOLERANCE;
+        double tol = k == EnemyKind.BOSS_FINAL ? AIM_TOLERANCE : (k.isBoss() ? 0.3 : AIM_TOLERANCE);
         if (hunting && e.getLaserState() == LaserState.IDLE && e.getFireCooldown() <= 0
                 && dist <= k.reach * 0.9
                 && Math.abs(normalize(aim - e.getAngle())) <= tol) {
@@ -355,17 +480,22 @@ public class EnemyService {
     private void firePlasma(EnemyShip e, double acc) {
         EnemyKind k = e.getKind();
         int n = shotsPerVolley(e);
-        double spread = 0.01 + 0.14 * (1.0 - acc);          // radians of random error
+        double spread = 0.005 + 0.04 * (1.0 - acc);        // narrow spread keeps fast shots readable
         double base = e.getAngle() + (rng.nextDouble() - 0.5) * 2 * spread;
         double[] m = e.toWorld(EnemyShip.MUZZLE_X, EnemyShip.MUZZLE_Y);
-        double life = k.reach / BULLET_SPEED;
+        double speed = bulletSpeed();
+        double life = k.reach / speed;
 
         for (int i = 0; i < n; i++) {
             double a = base + (i - (n - 1) / 2.0) * 0.12;   // fan for bosses
-            double vx = Math.cos(a) * BULLET_SPEED + e.getVx();
-            double vy = Math.sin(a) * BULLET_SPEED + e.getVy();
+            double vx = Math.cos(a) * speed + e.getVx();
+            double vy = Math.sin(a) * speed + e.getVy();
+            int damage = k.bulletDamage;
+            if (spawnedLevel == 1 && k == EnemyKind.GRUNT) {
+                damage = (int) Math.round(damage * PhysicsConfig.VENUS_GRUNT_DAMAGE_MULTIPLIER);
+            }
             combat.getBullets().add(
-                    Bullet.enemyPlasma(m[0], m[1], vx, vy, a, life).withDamage(k.bulletDamage));
+                    Bullet.enemyPlasma(m[0], m[1], vx, vy, a, life).withDamage(damage));
         }
         e.setFireCooldown(cooldownFor(e));
         e.setOpenerReady(false);
@@ -377,8 +507,12 @@ public class EnemyService {
             case GRUNT       -> 1;
             case BOSS_LOW    -> 3;
             case BOSS_MID    -> 5;
-            case BOSS_FINAL  -> 1 + 2 * e.getPhase();      // 3 / 5 / 7
+            case BOSS_FINAL  -> 1;                         // machine-gun stream, not a fan
         };
+    }
+
+    private double bulletSpeed() {
+        return Math.max(20.0, levelService.getSpeedLimit() * BULLET_SPEED_FACTOR);
     }
 
     // how long a ship keeps shooting at its old firing solution before it re-aims
@@ -396,34 +530,18 @@ public class EnemyService {
             case GRUNT       -> 1.6 - 0.6 * sector.accuracy() + rng.nextDouble() * 0.3;
             case BOSS_LOW    -> 1.3;
             case BOSS_MID    -> 1.0;
-            case BOSS_FINAL  -> e.getPhase() == 1 ? 1.0 : (e.getPhase() == 2 ? 0.85 : 0.7);
+            case BOSS_FINAL  -> e.getPhase() == 1 ? 0.22 : (e.getPhase() == 2 ? 0.16 : 0.12);
         };
-    }
-
-    // final boss, phase 2+: a ring of slow bolts you have to thread through
-    private void nova(EnemyShip e) {
-        int n = 24;
-        double off = rng.nextDouble() * Math.PI * 2;
-        double speed = 20.0;
-        for (int i = 0; i < n; i++) {
-            double a = off + i * Math.PI * 2 / n;
-            double bx = e.getX() + Math.cos(a) * e.getRadius();
-            double by = e.getY() + Math.sin(a) * e.getRadius();
-            combat.getBullets().add(Bullet.enemyPlasma(bx, by,
-                    Math.cos(a) * speed, Math.sin(a) * speed, a, 60.0 / speed).withDamage(8));
-        }
-        e.setSpecialCooldown(e.getPhase() >= 3 ? 6.5 : 10.0);
-        e.flashMuzzle();
     }
 
     // ── Laser: charge -> fire (follows you slowly) -> cooldown ───────────
 
     // ── THE ANNIHILATOR's extra powers ───────────────────────────────────
-    //   plasma fan (3 / 5 / 7 bolts)   every phase
+    //   rapid machine gun              every phase
     //   spiral barrage                 every phase: 1 / 2 / 3 rotating arms of slow bolts
     //   laser                          phase 2: one beam   phase 3: TRIPLE beam
-    //   nova ring                      phase 2+
     //   reinforcements                 4 escorts on entering phase 2 and again on phase 3
+    //   rocket salvo                   after each escort group is defeated
     //   enrage                         +25% speed in phase 3
     // When it dies its escorts go down with it.
 
@@ -439,10 +557,14 @@ public class EnemyService {
         if (phase > e.getLastPhase()) {                    // phase change: call for backup
             e.setLastPhase(phase);
             spawnEscorts(e, 4);
+            e.beginEscortIntermission();
+        }
+        if (e.isHidden()) return;
+        if (e.getRocketWarningTimer() > 0) {
+            if (e.advanceRocketWarning(dt)) launchRocketSalvo(e);
+            return;
         }
         if (!hunting) return;
-
-        if (phase >= 2 && e.getSpecialCooldown() <= 0) nova(e);
 
         if (e.isSpiraling()) {
             int rows = e.spiralTick(dt, SPIRAL_STEP);
@@ -465,6 +587,42 @@ public class EnemyService {
         }
     }
 
+    private void updateBossIntermissions(Ship ship) {
+        boolean escortsAlive = false;
+        for (EnemyShip enemy : enemies) {
+            if (enemy.getKind() != EnemyKind.BOSS_FINAL && enemy.isAlive()) {
+                escortsAlive = true;
+                break;
+            }
+        }
+        if (escortsAlive) return;
+
+        for (EnemyShip enemy : enemies) {
+            if (enemy.getKind() == EnemyKind.BOSS_FINAL && enemy.isAlive() && enemy.isHidden()) {
+                enemy.endEscortIntermission();
+                enemy.startRocketWarning(ship.getX(), ship.getY(), 1.5);
+            }
+        }
+    }
+
+    private void launchRocketSalvo(EnemyShip boss) {
+        int rockets = 7;
+        double dx = boss.getRocketTargetX() - boss.getX();
+        double dy = boss.getRocketTargetY() - boss.getY();
+        double aim = Math.atan2(dy, dx);
+        double speed = 28.0;
+        double muzzleX = boss.getX() + Math.cos(aim) * boss.getRadius();
+        double muzzleY = boss.getY() + Math.sin(aim) * boss.getRadius();
+        for (int i = 0; i < rockets; i++) {
+            double offset = (i - (rockets - 1) / 2.0) * 0.075;
+            double angle = aim + offset;
+            combat.getBullets().add(Bullet.enemyPlasma(muzzleX, muzzleY,
+                    Math.cos(angle) * speed + boss.getVx(),
+                    Math.sin(angle) * speed + boss.getVy(), angle, 60.0 / speed).withDamage(12));
+        }
+        boss.flashMuzzle();
+    }
+
     private void spawnEscorts(EnemyShip boss, int count) {
         if (sectorPlanet == null) return;
         int alive = pendingSpawns.size();
@@ -480,7 +638,8 @@ public class EnemyService {
                     (rng.nextBoolean() ? 1 : -1) * PATROL_RATE);
             m.setSlot(rng.nextDouble() * Math.PI * 2);
             m.setRangeBias(-4 + rng.nextDouble() * 10);
-            m.scaleHealth(1.0 + 0.15 * (spawnedLevel - 1));
+            m.scaleHealth((1.0 + 0.15 * (spawnedLevel - 1))
+                    * difficultySettings.getEnemyHealthMultiplier());
             m.flashMuzzle();
             pendingSpawns.add(m);
         }
@@ -498,7 +657,12 @@ public class EnemyService {
             case IDLE -> {
                 boolean allowed = k != EnemyKind.BOSS_FINAL || e.getPhase() >= 2;
                 if (hunting && allowed && e.getLaserCooldown() <= 0 && dist <= k.reach * 0.85) {
-                    e.startCharge(sector.laserCharge() * k.chargeMult, beamCountFor(e));
+                    if (k == EnemyKind.BOSS_FINAL) {
+                        e.startCharge(0, beamCountFor(e));
+                        e.startFiring();
+                    } else {
+                        e.startCharge(sector.laserCharge() * k.chargeMult, beamCountFor(e));
+                    }
                 }
             }
             case CHARGING -> {
@@ -549,14 +713,10 @@ public class EnemyService {
             // Lasers ignore a planet when either the firing ship or the player is inside it.
             if (bodyContains(body, ox, oy) || bodyContains(body, ship.getX(), ship.getY())) continue;
 
-            double fx = ox - body.getX(), fy = oy - body.getY();
-            double r = body.getRadius();
-            double c = fx * fx + fy * fy - r * r;
-            if (c <= 0) return 0;
-            double bq = fx * dirX + fy * dirY;
-            double disc = bq * bq - c;
-            if (disc < 0) continue;
-            double t = -bq - Math.sqrt(disc);
+            double t = RayCircleIntersection.distance(
+                    ox, oy, dirX, dirY,
+                    body.getX(), body.getY(), body.getRadius());
+            if (t == 0) return 0;
             if (t >= 0 && t < best) best = t;
         }
         return best;
@@ -571,6 +731,10 @@ public class EnemyService {
     // ── Tether: a ship can never be further than this from its planet ───
 
     private double tetherRadius(EnemyShip e) {
+        if (!sectorEngaged) {
+            return sectorPlanet.getRadius() + e.getRadius()
+                    + PLANET_STATION_CLEARANCE;
+        }
         double base = sectorPlanet.getGravityRadius()
                 + (e.getKind().isBoss() ? TETHER_BOSS : TETHER_GRUNT);
         return sector.persistent() ? base + TETHER_PERSISTENT_EXTRA : base;
@@ -596,21 +760,97 @@ public class EnemyService {
     // ── Collisions with bodies ───────────────────────────────────────────
 
     private void pushOutOfBodies(EnemyShip e) {
-        for (CelestialBody body : solids) {
-            double dx = e.getX() - body.getX();
-            double dy = e.getY() - body.getY();
-            double d  = Math.hypot(dx, dy);
-            double min = body.getRadius() + e.getRadius();
-            if (d >= min || d < 1e-6) continue;
+        pushOutOfBodies(e, e.getX(), e.getY());
+    }
 
-            double nx = dx / d, ny = dy / d;
+    private void pushOutOfBodies(EnemyShip e, double previousX, double previousY) {
+        for (CelestialBody body : solids) {
+            if (body instanceof Planet) continue;
+
+            double dx = e.getX() - previousX;
+            double dy = e.getY() - previousY;
+            double min = body.getRadius() + e.getRadius();
+            double sx = previousX - body.getX();
+            double sy = previousY - body.getY();
+            double c = sx * sx + sy * sy - min * min;
+            double a = dx * dx + dy * dy;
+
+            if (c < 0) {
+                double startDistance = Math.hypot(sx, sy);
+                double speed = Math.hypot(e.getVx(), e.getVy());
+                double nx, ny;
+                if (startDistance > 1e-9) {
+                    nx = sx / startDistance;
+                    ny = sy / startDistance;
+                } else if (speed > 1e-9) {
+                    nx = -e.getVx() / speed;
+                    ny = -e.getVy() / speed;
+                } else {
+                    nx = 1.0;
+                    ny = 0.0;
+                }
+                e.setX(body.getX() + nx * min);
+                e.setY(body.getY() + ny * min);
+                cancelInwardVelocity(e, nx, ny);
+                continue;
+            }
+
+            if (a > 1e-12) {
+                double b = sx * dx + sy * dy;
+                double discriminant = b * b - a * c;
+                if (discriminant >= 0) {
+                    double t = (-b - Math.sqrt(discriminant)) / a;
+                    if (t >= 0 && t <= 1) {
+                        double hitX = sx + dx * t;
+                        double hitY = sy + dy * t;
+                        double hitDistance = Math.hypot(hitX, hitY);
+                        if (hitDistance > 1e-9) {
+                            double nx = hitX / hitDistance;
+                            double ny = hitY / hitDistance;
+                            e.setX(body.getX() + nx * min);
+                            e.setY(body.getY() + ny * min);
+                            cancelInwardVelocity(e, nx, ny);
+                            continue;
+                        }
+                    }
+                }
+            }
+
+            // Correct overlap too, including cases where a body moved or a tether moved the ship.
+            double ox = e.getX() - body.getX();
+            double oy = e.getY() - body.getY();
+            double distance = Math.hypot(ox, oy);
+            if (distance >= min) continue;
+
+            double nx, ny;
+            if (distance > 1e-9) {
+                nx = ox / distance;
+                ny = oy / distance;
+            } else {
+                double previousDistance = Math.hypot(sx, sy);
+                double speed = Math.hypot(e.getVx(), e.getVy());
+                if (previousDistance > 1e-9) {
+                    nx = sx / previousDistance;
+                    ny = sy / previousDistance;
+                } else if (speed > 1e-9) {
+                    nx = -e.getVx() / speed;
+                    ny = -e.getVy() / speed;
+                } else {
+                    nx = 1.0;
+                    ny = 0.0;
+                }
+            }
             e.setX(body.getX() + nx * min);
             e.setY(body.getY() + ny * min);
-            double vn = e.getVx() * nx + e.getVy() * ny;
-            if (vn < 0) {
-                e.setVx(e.getVx() - vn * nx);
-                e.setVy(e.getVy() - vn * ny);
-            }
+            cancelInwardVelocity(e, nx, ny);
+        }
+    }
+
+    private static void cancelInwardVelocity(EnemyShip enemy, double nx, double ny) {
+        double inwardSpeed = enemy.getVx() * nx + enemy.getVy() * ny;
+        if (inwardSpeed < 0) {
+            enemy.setVx(enemy.getVx() - inwardSpeed * nx);
+            enemy.setVy(enemy.getVy() - inwardSpeed * ny);
         }
     }
 
@@ -642,10 +882,10 @@ public class EnemyService {
                 }
             } else {
                 for (EnemyShip e : enemies) {
-                    if (!e.isAlive()) continue;
+                    if (!e.isAlive() || e.isHidden()) continue;
                     if (segmentHitsCircle(x0, y0, x1, y1, e.getX(), e.getY(),
                             e.getRadius() + BULLET_RADIUS)) {
-                        hurtEnemy(e, PLAYER_BULLET_DAMAGE * levelService.getDamageMultiplier());
+                        hurtEnemy(e, PLAYER_BULLET_DAMAGE * levelService.getDamageMultiplier(), x0, y0);
                         combat.getImpacts().add(new Impact(x1, y1, b.getAngle()));
                         it.remove();
                         break;
@@ -665,21 +905,22 @@ public class EnemyService {
                 * levelService.getDamageMultiplier();
 
         for (EnemyShip e : enemies) {
-            if (e.isAlive() && segmentHitsCircle(x0, y0, x1, y1, e.getX(), e.getY(),
+            if (e.isAlive() && !e.isHidden() && segmentHitsCircle(x0, y0, x1, y1, e.getX(), e.getY(),
                     e.getRadius() + b.getBeamHalfWidth())) {
-                hurtEnemy(e, dps * dt);
+                hurtEnemy(e, dps * dt, x0, y0);
             }
         }
     }
 
-    private void hurtEnemy(EnemyShip e, double amount) {
-        e.damage(amount);
-        if (sector != null && sector.shareAlert()) alertTimer = ALERT_TIME;   // gang up
+    private void hurtEnemy(EnemyShip e, double amount, double sourceX, double sourceY) {
+        e.damageFrom(amount, sourceX, sourceY);
+        sectorEngaged = true;
     }
 
     // health is an int, beams deal fractions per frame, so carry the remainder
     private void damagePlayer(Ship ship, double amount) {
-        playerDmgCarry += amount * levelService.getArmorMultiplier();
+        playerDmgCarry += amount * levelService.getArmorMultiplier()
+                * difficultySettings.getIncomingDamageMultiplier();
         int whole = (int) playerDmgCarry;
         if (whole <= 0) return;
         playerDmgCarry -= whole;
@@ -733,11 +974,139 @@ public class EnemyService {
         return a;
     }
 
+    /** Returns the direction away from the most urgent shot/beam, or NaN if none is close. */
+    public double getThreatAvoidanceAngle(Ship ship) {
+        double bestScore = 0;
+        double bestX = 0, bestY = 0;
+        double dangerRadius = ShipGeometry.COLLISION_RADIUS + PhysicsConfig.EVASIVE_DODGE_CLEARANCE;
+
+        for (Bullet bullet : combat.getBullets()) {
+            if (!bullet.isEnemy() || bullet.isLaser()) continue;
+
+            double rx = bullet.getX() - ship.getX();
+            double ry = bullet.getY() - ship.getY();
+            double vx = bullet.getVx() - ship.getVx();
+            double vy = bullet.getVy() - ship.getVy();
+            double speedSquared = vx * vx + vy * vy;
+            double time = speedSquared < 1e-9 ? 0 : -(rx * vx + ry * vy) / speedSquared;
+            if (time < 0) time = 0;
+            if (time > PhysicsConfig.EVASIVE_DODGE_LOOKAHEAD || time > bullet.getLifetime()) continue;
+
+            double nearX = rx + vx * time;
+            double nearY = ry + vy * time;
+            double distance = Math.hypot(nearX, nearY);
+            if (distance >= dangerRadius) continue;
+
+            double awayX = -nearX, awayY = -nearY;
+            if (distance < 1e-6) {
+                double relativeSpeed = Math.sqrt(speedSquared);
+                if (relativeSpeed < 1e-6) continue;
+                awayX = -vy / relativeSpeed;
+                awayY = vx / relativeSpeed;
+                if (awayX * ship.getVx() + awayY * ship.getVy() > 0) {
+                    awayX = -awayX;
+                    awayY = -awayY;
+                }
+            } else {
+                awayX /= distance;
+                awayY /= distance;
+            }
+            double score = (dangerRadius - distance) / (0.2 + time);
+            if (score > bestScore) {
+                bestScore = score;
+                bestX = awayX;
+                bestY = awayY;
+            }
+        }
+
+        for (EnemyShip enemy : enemies) {
+            if (!enemy.isAlive() || enemy.isHidden()) continue;
+            LaserState state = enemy.getLaserState();
+            if (state == LaserState.IDLE) continue;
+
+            double untilFire = state == LaserState.FIRING ? 0
+                    : Math.max(0, enemy.getChargeTime() - enemy.getLaserTimer());
+            if (state == LaserState.CHARGING && !enemy.isLocked()
+                    && untilFire > PhysicsConfig.EVASIVE_LASER_WARNING) continue;
+
+            double[] muzzle = enemy.toWorld(EnemyShip.MUZZLE_X, EnemyShip.MUZZLE_Y);
+            int beams = Math.max(1, enemy.getBeamCount());
+            double baseAngle = enemy.isLocked() ? enemy.getLockAngle() : enemy.getAngle();
+            for (int i = 0; i < beams; i++) {
+                double angle = baseAngle + EnemyShip.beamOffset(i, beams);
+                double dirX = Math.cos(angle), dirY = Math.sin(angle);
+                double length = state == LaserState.FIRING ? enemy.getBeamLength(i) : enemy.getKind().reach;
+                if (length <= 0) continue;
+
+                double along = (ship.getX() - muzzle[0]) * dirX + (ship.getY() - muzzle[1]) * dirY;
+                along = Math.max(0, Math.min(length, along));
+                double nearX = muzzle[0] + dirX * along - ship.getX();
+                double nearY = muzzle[1] + dirY * along - ship.getY();
+                double distance = Math.hypot(nearX, nearY);
+                double beamDangerRadius = dangerRadius + enemy.getBeamHalfWidth();
+                if (distance >= beamDangerRadius) continue;
+
+                double awayX = -nearX, awayY = -nearY;
+                if (distance < 1e-6) {
+                    awayX = -dirY;
+                    awayY = dirX;
+                    if (awayX * ship.getVx() + awayY * ship.getVy() > 0) {
+                        awayX = -awayX;
+                        awayY = -awayY;
+                    }
+                } else {
+                    awayX /= distance;
+                    awayY /= distance;
+                }
+                double score = (beamDangerRadius - distance) / (0.2 + untilFire);
+                if (score > bestScore) {
+                    bestScore = score;
+                    bestX = awayX;
+                    bestY = awayY;
+                }
+            }
+        }
+
+        return bestScore > 0 ? Math.atan2(bestY, bestX) : Double.NaN;
+    }
+
     // ── Getters (HUD / level progression can use these) ──────────────────
 
     public List<EnemyShip> getEnemies()        { return enemies; }
     public EnemySector     getSector()         { return sector; }
     public int             getAliveCount()     { return enemies.size(); }
+    public boolean hasLivingEnemies() {
+        for (EnemyShip enemy : enemies) {
+            if (enemy.isAlive()) return true;
+        }
+        for (EnemyShip enemy : pendingSpawns) {
+            if (enemy.isAlive()) return true;
+        }
+        return false;
+    }
+    private void updateSectorEngagement(Ship ship) {
+        if (sectorEngaged || sectorPlanet == null || !hasLivingEnemies()) return;
+        double dx = ship.getX() - sectorPlanet.getX();
+        double dy = ship.getY() - sectorPlanet.getY();
+        double arrivalDistance = sectorPlanet.getRadius()
+                + PLANET_STATION_CLEARANCE + ShipGeometry.COLLISION_RADIUS;
+        if (dx * dx + dy * dy <= arrivalDistance * arrivalDistance) {
+            sectorEngaged = true;
+        }
+    }
+    public boolean hasEnemyWithin(Ship ship, double distance) {
+        double limitSquared = distance * distance;
+        for (EnemyShip enemy : enemies) {
+            if (!enemy.isAlive()) continue;
+            double dx = enemy.getX() - ship.getX();
+            double dy = enemy.getY() - ship.getY();
+            if (dx * dx + dy * dy < limitSquared) return true;
+        }
+        return false;
+    }
+    public boolean isFinalArenaActive() { return finalArenaActive; }
+    public double getFinalArenaX() { return sectorPlanet == null ? 0 : sectorPlanet.getX(); }
+    public double getFinalArenaY() { return sectorPlanet == null ? 0 : sectorPlanet.getY(); }
     public int             getSectorTotal()    { return sector == null ? 0 : sector.total(); }
     public boolean         isSectorCleared()   { return sector != null && enemies.isEmpty(); }
     public boolean         isFinalBossDefeated() { return finalBossDefeated; }

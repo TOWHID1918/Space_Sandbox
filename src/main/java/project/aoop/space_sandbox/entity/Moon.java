@@ -16,11 +16,15 @@ public class Moon extends Planet {
                 PhysicsConfig.MOON_ORBIT_RADIUS, // orbit radius around Earth
                 PhysicsConfig.MOON_ORBIT_RADIUS,
                 PhysicsConfig.MOON_PERIOD,
-                Color.web("#cccccc"));
+                Color.web("#cccccc"),
+                false,
+                PhysicsConfig.MOON_START_ANGLE);
         this.earth        = earth;
         this.gravityRadius = PhysicsConfig.MOON_GRAVITY_RADIUS;
-        setOrbitalAngle(PhysicsConfig.MOON_START_ANGLE);
-        updateAroundEarth(0);
+        this.x = earth.getX() + PhysicsConfig.MOON_ORBIT_RADIUS
+                * Math.cos(PhysicsConfig.MOON_START_ANGLE);
+        this.y = earth.getY() + PhysicsConfig.MOON_ORBIT_RADIUS
+                * Math.sin(PhysicsConfig.MOON_START_ANGLE);
     }
 
     // Each frame — recalculate position relative to Earth

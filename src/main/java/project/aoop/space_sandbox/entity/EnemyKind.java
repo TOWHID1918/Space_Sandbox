@@ -3,11 +3,12 @@ package project.aoop.space_sandbox.entity;
 /** The four enemy tiers. Bosses are the same ship model, just bigger and nastier. */
 public enum EnemyKind {
 
+    // Scale is relative to the player's rendered size (GRUNT < 1x, bosses 1x/1.5x/2x).
     //          title               scale  health   speed prefMin prefMax reach  chargeX dpsX  dmg
-    GRUNT      ("",                  1.0,    60.0,  10.0,  18.0,   32.0,   45.0,  1.0,   1.0,  6),
-    BOSS_LOW   ("WARDEN",            2.2,   1500.0,   15.0,  30.0,   48.0,   65.0,  0.8,   2.2, 14),
-    BOSS_MID   ("DREADNOUGHT",       3.0,  5000.0,   18.0,  34.0,   55.0,   70.0,  0.7,   3.0, 18),
-    BOSS_FINAL ("THE ANNIHILATOR",   4.5,  10000.0,  30.0,  40.0,   60.0,   75.0,  0.5,   2.6, 16);
+    GRUNT      ("",                  0.65,    60.0,  10.0,  18.0,   32.0,   45.0,  1.0,   1.0,  6),
+    BOSS_LOW   ("WARDEN",            0.8,   1500.0,   15.0,  30.0,   48.0,   65.0,  0.8,   2.2, 14),
+    BOSS_MID   ("DREADNOUGHT",       1.2,  5000.0,   18.0,  34.0,   55.0,   70.0,  0.7,   3.0, 18),
+    BOSS_FINAL ("THE ANNIHILATOR",   1.6,  10000.0,  30.0,  40.0,   60.0,   75.0,  0.5,   2.6, 16);
 
     public final String title;
     public final double scale;        // ship size multiplier

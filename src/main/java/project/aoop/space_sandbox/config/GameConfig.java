@@ -69,7 +69,7 @@ public class GameConfig {
     private Planet make(OrbitalMechanics om, String name, double mass, double radius,
                         double a, double b, double period, double gravRadius,
                         double angle, Color color) {
-        Planet p = new Planet(name, mass, radius, a, b, period, color);
+        Planet p = new Planet(name, mass, radius, a, b, period, color, true);
         p.setOrbitalAngle(angle);
         p.setGravityRadius(gravRadius);
         om.update(p, 0);

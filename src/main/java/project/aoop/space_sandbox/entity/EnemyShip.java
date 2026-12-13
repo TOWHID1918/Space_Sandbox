@@ -24,6 +24,10 @@ public class EnemyShip {
     private final EnemyKind kind;
     private double maxHealth;
     private double health;
+    private double shieldMax;
+    private final double[] shieldHealth = new double[3];
+    private double shieldDirection;
+    private boolean shieldsEnabled;
 
     private double x, y, vx, vy, angle;
     private final int strafeDir;          // +1 / -1: which way it circles the player
@@ -62,11 +66,20 @@ public class EnemyShip {
     private double spiralAccum;
     private double spiralAngle;
     private double spiralCooldown = 5.0;
+    private boolean hidden;
+    private double rocketWarningTimer;
+    private double rocketCooldown;
+    private double rocketTargetX, rocketTargetY;
 
     public EnemyShip(EnemyKind kind, double x, double y, double angle, int strafeDir) {
         this.kind = kind;
         this.maxHealth = kind.health;
         this.health = kind.health;
+        if (kind == EnemyKind.BOSS_FINAL) {
+            shieldMax = kind.health * 0.5;
+            for (int i = 0; i < shieldHealth.length; i++) shieldHealth[i] = shieldMax;
+            shieldsEnabled = true;
+        }
         this.x = x;
         this.y = y;
         this.angle = angle;
@@ -80,6 +93,7 @@ public class EnemyShip {
         if (specialCooldown > 0) specialCooldown -= dt;
         if (aimRefresh > 0)      aimRefresh      -= dt;
         if (spiralCooldown > 0 && spiralTime <= 0) spiralCooldown -= dt;
+        if (rocketCooldown > 0) rocketCooldown = Math.max(0, rocketCooldown - dt);
         if (laserState == LaserState.IDLE && laserCooldown > 0) laserCooldown -= dt;
         if (hitFlash > 0)        hitFlash    = Math.max(0, hitFlash - dt * 5.0);
         if (muzzleFlash > 0)     muzzleFlash = Math.max(0, muzzleFlash - dt * 8.0);
@@ -94,8 +108,72 @@ public class EnemyShip {
         hitFlash = 1.0;
     }
 
+    public void damageFrom(double amount, double sourceX, double sourceY) {
+        if (!shieldsEnabled || amount <= 0) {
+            damage(amount);
+            return;
+        }
+        double relative = normalize(Math.atan2(sourceY - y, sourceX - x) - shieldDirection);
+        int sector = shieldSector(relative);
+        if (sector < 0 || shieldHealth[sector] <= 0) {
+            damage(amount);
+            return;
+        }
+        double absorbed = Math.min(amount, shieldHealth[sector]);
+        shieldHealth[sector] -= absorbed;
+        if (amount > absorbed) damage(amount - absorbed);
+        else hitFlash = 0.35;
+    }
+
+    public void trackShieldsToward(double targetX, double targetY, double dt, double turnRate) {
+        double target = Math.atan2(targetY - y, targetX - x);
+        double delta = normalize(target - shieldDirection);
+        shieldDirection += Math.max(-turnRate * dt, Math.min(turnRate * dt, delta));
+    }
+
+    public void beginEscortIntermission() { hidden = true; }
+    public void endEscortIntermission() { hidden = false; }
+    public boolean isHidden() { return hidden; }
+
+    public void startRocketWarning(double targetX, double targetY, double seconds) {
+        if (rocketCooldown > 0) return;
+        rocketTargetX = targetX;
+        rocketTargetY = targetY;
+        rocketWarningTimer = seconds;
+        rocketCooldown = 14.0;
+    }
+
+    public boolean advanceRocketWarning(double dt) {
+        if (rocketWarningTimer <= 0) return false;
+        rocketWarningTimer = Math.max(0, rocketWarningTimer - dt);
+        return rocketWarningTimer == 0;
+    }
+
+    public void setShieldsEnabled(boolean enabled) {
+        shieldsEnabled = enabled && kind == EnemyKind.BOSS_FINAL;
+        if (!shieldsEnabled) {
+            for (int i = 0; i < shieldHealth.length; i++) shieldHealth[i] = 0;
+        }
+    }
+
+    private static int shieldSector(double relativeAngle) {
+        double abs = Math.abs(relativeAngle);
+        if (abs <= Math.PI / 4) return 0;
+        if (abs <= Math.PI * 3 / 4) return relativeAngle > 0 ? 1 : 2;
+        return -1;
+    }
+
+    private static double normalize(double angle) {
+        return Math.atan2(Math.sin(angle), Math.cos(angle));
+    }
+
     /** Scales max and current health (grunts get tougher on later levels). */
-    public void scaleHealth(double mult) { maxHealth *= mult; health = maxHealth; }
+    public void scaleHealth(double mult) {
+        maxHealth *= mult;
+        health = maxHealth;
+        shieldMax *= mult;
+        for (int i = 0; i < shieldHealth.length; i++) shieldHealth[i] *= mult;
+    }
 
     /** Converts a point on the enemy (design units) to world coordinates. */
     public double[] toWorld(double ux, double uy) {
@@ -156,6 +234,16 @@ public class EnemyShip {
     public double getHealth()           { return health; }
     public double getMaxHealth()        { return maxHealth; }
     public double getHealthFraction()   { return health / maxHealth; }
+    public boolean areShieldsEnabled()  { return shieldsEnabled; }
+    public double getShieldMax()        { return shieldMax; }
+    public double getShieldHealth(int sector) { return shieldHealth[sector]; }
+    public double getShieldFraction(int sector) {
+        return shieldMax <= 0 ? 0 : shieldHealth[sector] / shieldMax;
+    }
+    public double getShieldDirection()  { return shieldDirection; }
+    public double getRocketWarningTimer() { return rocketWarningTimer; }
+    public double getRocketTargetX() { return rocketTargetX; }
+    public double getRocketTargetY() { return rocketTargetY; }
     /** Boss phase 1..3 from remaining health (>66%, >33%, below). */
     public int    getPhase()            { double f = getHealthFraction(); return f > 0.66 ? 1 : (f > 0.33 ? 2 : 3); }
 

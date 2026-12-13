@@ -94,6 +94,11 @@ public class ShipRenderer {
     // ── your own ship ────────────────────────────────────────────────────
 
     public void render(GraphicsContext gc, GameCamera cam, Ship ship, boolean thrusting) {
+        render(gc, cam, ship, thrusting, 1.0);
+    }
+
+    public void render(GraphicsContext gc, GameCamera cam, Ship ship,
+                       boolean thrusting, double scale) {
         if (combatService.isCharging()) {
             double sx   = cam.toScreenX(ship.getX());
             double sy   = cam.toScreenY(ship.getY());
@@ -103,33 +108,55 @@ public class ShipRenderer {
         }
         drawShip(gc, cam, ship, localPalette(), thrusting,
                 combatService.getBulletFlash(), combatService.getCharge(),
-                combatService.isLaserMode());
+                combatService.isLaserMode(), scale, combatService.isLaserBarrelVisible());
+    }
+
+    public void renderAtScreen(GraphicsContext gc, Ship ship, double screenX,
+                               double screenY, double angle,
+                               double pixelsPerDesignUnit, boolean thrusting) {
+        drawShipAt(gc, screenX, screenY, angle,
+                pixelsPerDesignUnit, localPalette(), thrusting,
+                combatService.getBulletFlash(), combatService.getCharge(),
+                combatService.isLaserMode(),
+                combatService.isLaserBarrelVisible());
     }
 
     // ── the partner's ship: no weapon glow, no charge ring ───────────────
 
     public void renderRemote(GraphicsContext gc, GameCamera cam, Ship ship, boolean thrusting) {
-        drawShip(gc, cam, ship, remotePalette(), thrusting, 0, 0, false);
+        drawShip(gc, cam, ship, remotePalette(), thrusting, 0, 0, false, 1.0, false);
     }
 
     private void drawShip(GraphicsContext gc, GameCamera cam, Ship ship, Palette p,
-                          boolean thrusting, double bulletFlash, double charge, boolean armed) {
+                          boolean thrusting, double bulletFlash, double charge,
+                          boolean armed, double scale, boolean laserBarrelVisible) {
         double sx   = cam.toScreenX(ship.getX());   // drawn at its TRUE screen position
         double sy   = cam.toScreenY(ship.getY());
-        double unit = ShipGeometry.WORLD_PER_UNIT * cam.getZoom();   // pixels per design unit
+        double unit = ShipGeometry.WORLD_PER_UNIT * cam.getZoom() * scale;
+        drawShipAt(gc, sx, sy, ship.getAngle(), unit, p, thrusting,
+                bulletFlash, charge, armed, laserBarrelVisible);
+    }
+
+    private void drawShipAt(GraphicsContext gc, double sx, double sy,
+                            double angle, double unit, Palette p,
+                            boolean thrusting, double bulletFlash, double charge,
+                            boolean armed, boolean laserBarrelVisible) {
         double t    = System.nanoTime() * 1e-9;
 
         gc.save();
         gc.translate(sx, sy);
-        gc.rotate(Math.toDegrees(ship.getAngle()) + 90.0);   // nose (-y) -> heading
+        gc.rotate(Math.toDegrees(angle) + 90.0);   // nose (-y) -> heading
         gc.scale(unit, unit);
         gc.setLineJoin(StrokeLineJoin.ROUND);
         gc.setLineCap(StrokeLineCap.ROUND);
 
         drawFlames(gc, p, thrusting, t);
         drawWings(gc, p);
-        drawBulletBarrel(gc, p, bulletFlash);
-        drawLaserEmitter(gc, p, charge, armed);
+        drawBulletBarrel(gc, p, bulletFlash,
+                ShipGeometry.BULLET_MUZZLE_X, ShipGeometry.BULLET_MUZZLE_Y);
+        drawBulletBarrel(gc, p, bulletFlash,
+                ShipGeometry.SECOND_BULLET_MUZZLE_X, ShipGeometry.SECOND_BULLET_MUZZLE_Y);
+        if (laserBarrelVisible) drawLaserEmitter(gc, p, charge, armed);
         drawHull(gc, p);
         drawEngines(gc, p, thrusting);
         drawRearBlock(gc, p);
@@ -276,9 +303,8 @@ public class ShipRenderer {
 
     // ── 3. BULLET BARREL (left wing) ─────────────────────────────────────
 
-    private void drawBulletBarrel(GraphicsContext gc, Palette p, double flash) {
-        double bx  = ShipGeometry.BULLET_MUZZLE_X;
-        double tip = ShipGeometry.BULLET_MUZZLE_Y;
+    private void drawBulletBarrel(GraphicsContext gc, Palette p, double flash,
+                                  double bx, double tip) {
 
         // mount plate
         gc.setFill(lin(0, 0, 1, 0, st(0, shade(p.deep(), 0.62)),

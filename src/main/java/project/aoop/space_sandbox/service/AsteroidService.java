@@ -1,6 +1,7 @@
 package project.aoop.space_sandbox.service;
 
 import org.springframework.stereotype.Service;
+import org.springframework.beans.factory.annotation.Autowired;
 import project.aoop.space_sandbox.camera.GameCamera;
 import project.aoop.space_sandbox.entity.Asteroid;
 import project.aoop.space_sandbox.entity.Bullet;
@@ -74,6 +75,7 @@ public class AsteroidService {
     private final GameCamera    camera;
     private final LevelService  levelService;
     private final CombatService combatService;
+    private final DifficultySettings difficultySettings;
 
     private final List<Asteroid>      asteroids   = new ArrayList<>();
     private final List<Debris>        debris      = new ArrayList<>();
@@ -94,13 +96,21 @@ public class AsteroidService {
     private double sinceHit    = 999;
     private double regenAccum  = 0;
 
+    @Autowired
     public AsteroidService(GameCamera camera, LevelService levelService,
-                           CombatService combatService, Star star, List<Planet> planets) {
+                           CombatService combatService, DifficultySettings difficultySettings,
+                           Star star, List<Planet> planets) {
         this.camera = camera;
         this.levelService = levelService;
         this.combatService = combatService;
+        this.difficultySettings = difficultySettings;
         solids.add(star);
         solids.addAll(planets);
+    }
+
+    public AsteroidService(GameCamera camera, LevelService levelService,
+                           CombatService combatService, Star star, List<Planet> planets) {
+        this(camera, levelService, combatService, new DifficultySettings(), star, planets);
     }
 
     // ════════════════════════════════════════════════════════════════════
@@ -136,6 +146,11 @@ public class AsteroidService {
 
     private boolean isBeltRadius(double d, double margin) {
         return d >= BELT_INNER - margin && d <= BELT_OUTER + margin;
+    }
+
+    public static boolean isInsideBelt(double x, double y) {
+        double distance = Math.hypot(x, y);
+        return distance >= BELT_INNER && distance <= BELT_OUTER;
     }
 
     // 0..1: full density in the middle of the belt, thinning out at both edges
@@ -397,7 +412,9 @@ public class AsteroidService {
 
             if (invuln <= 0) {
                 double rel = Math.hypot(a.getVx() - ship.getVx(), a.getVy() - ship.getVy());
-                int dmg = (int) Math.round(Math.min(30.0, 3.0 + a.getRadius() * 2.2 + rel * 0.08));
+                int dmg = (int) Math.round(Math.min(30.0, 3.0 + a.getRadius() * 2.2 + rel * 0.08)
+                        * difficultySettings.getIncomingDamageMultiplier());
+                dmg = Math.max(1, dmg);
                 ship.setHealth(Math.max(0, ship.getHealth() - dmg));
                 invuln   = HIT_INVULN;
                 hitFlash = 1.0;

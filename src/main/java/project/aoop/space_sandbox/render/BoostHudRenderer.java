@@ -6,9 +6,10 @@ import javafx.scene.text.Font;
 import javafx.scene.text.FontWeight;
 import javafx.scene.text.TextAlignment;
 import org.springframework.stereotype.Component;
+import project.aoop.space_sandbox.config.PhysicsConfig;
 import project.aoop.space_sandbox.service.BoostService;
 
-/** Boost bar, centred above the speed bar. */
+/** Evasive-thrust fuel bar, centred above the speed bar. */
 @Component
 public class BoostHudRenderer {
 
@@ -40,15 +41,15 @@ public class BoostHudRenderer {
         gc.setTextAlign(TextAlignment.CENTER);
         gc.setFont(Font.font("Courier New", FontWeight.BOLD, 11));
         gc.setFill(main);
-        gc.fillText(active ? "BOOST" : ready ? "BOOST READY  [SHIFT]" : "BOOST CHARGING", W / 2, y - 5);
+        gc.fillText(active ? "EVASIVE DRIFT" : ready ? "DODGE READY  [SHIFT]" : "DODGE RECHARGING", W / 2, y - 5);
 
         gc.setFill(Color.color(1, 1, 1, 0.10));
         gc.fillRoundRect(x, y, bw, bh, 4, 4);
         gc.setFill(main);
         gc.fillRoundRect(x, y, bw * fuel, bh, 4, 4);
 
-        // tick showing how much fuel is needed to start
-        double mx = x + bw * BoostService.MIN_TO_START;
+        // tick showing the fuel required for one dodge
+        double mx = x + bw * PhysicsConfig.EVASIVE_FUEL_COST;
         gc.setStroke(Color.color(1, 1, 1, 0.35));
         gc.setLineWidth(1);
         gc.strokeLine(mx, y - 2, mx, y + bh + 2);

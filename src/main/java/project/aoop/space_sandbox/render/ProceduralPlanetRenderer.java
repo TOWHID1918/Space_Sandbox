@@ -715,9 +715,14 @@ public class ProceduralPlanetRenderer {
 
 
     public void drawKuiperBelt(GraphicsContext gc, Star star, List<Planet> planets, double time) {
+        drawKuiperBelt(gc, star, planets, time, true);
+    }
+
+    public void drawKuiperBelt(GraphicsContext gc, Star star, List<Planet> planets,
+                               double time, boolean showDwarfPlanets) {
         double a = planets.stream().mapToDouble(Planet::getSemiMajorAxis).max().orElse(0);
         if (a <= 0) return;
-        drawKuiperBelt(gc, star.getX(), star.getY(), a * 1.05, a * 1.70, time);
+        drawKuiperBelt(gc, star.getX(), star.getY(), a * 1.05, a * 1.70, time, showDwarfPlanets);
     }
 
 
@@ -755,6 +760,11 @@ public class ProceduralPlanetRenderer {
 
     public void drawKuiperBelt(GraphicsContext gc, double sunX, double sunY,
                                double innerR, double outerR, double time) {
+        drawKuiperBelt(gc, sunX, sunY, innerR, outerR, time, true);
+    }
+
+    public void drawKuiperBelt(GraphicsContext gc, double sunX, double sunY,
+                               double innerR, double outerR, double time, boolean showDwarfPlanets) {
         double zoom  = camera.getZoom();
         double width = outerR - innerR;
         double cx    = camera.toScreenX(sunX);
@@ -793,7 +803,7 @@ public class ProceduralPlanetRenderer {
         }
 
 
-        drawKuiperDwarfs(gc, sunX, sunY, innerR, width, zoom, time);
+        if (showDwarfPlanets) drawKuiperDwarfs(gc, sunX, sunY, innerR, width, zoom, time);
 
         gc.restore();
     }
