@@ -19,6 +19,7 @@ import project.aoop.space_sandbox.input.InputHandler;
 import project.aoop.space_sandbox.engine.PlatformerState;
 import project.aoop.space_sandbox.platformer.PlatformerPlayer;
 import project.aoop.space_sandbox.platformer.PlatformerProjectile;
+import project.aoop.space_sandbox.platformer.PlatformerTile;
 import project.aoop.space_sandbox.platformer.Biome;
 import project.aoop.space_sandbox.service.CombatService;
 import project.aoop.space_sandbox.service.EnemyService;
@@ -59,6 +60,11 @@ public class GameRenderer {
     private final AmmoHudRenderer ammoHudRenderer;
     private final PlatformerRenderCache platformerRenderCache;
     private final InputHandler inputHandler;
+    private boolean earthWasActive;
+    private boolean marsWasActive;
+    private boolean venusWasActive;
+    private boolean uranusWasActive;
+    private boolean mercuryWasActive;
 
     public GameRenderer(GameCamera camera, StarfieldRenderer starfieldRenderer,
                         ShipRenderer shipRenderer, PlanetRenderer planetRenderer,
@@ -279,6 +285,12 @@ public class GameRenderer {
     public void renderLandingAnimation(Ship ship, Planet planet, double progress,
                                        double w, double h) {
         if (gc == null) return;
+        // the next landing starts a new day
+        earthWasActive = false;
+        marsWasActive = false;
+        venusWasActive = false;
+        uranusWasActive = false;
+        mercuryWasActive = false;
         renderBiomeSkyAndGround(planet.getName(), w, h);
 
         double groundY = h * AnimationConfig.GROUND_LINE_FRACTION;
@@ -315,11 +327,50 @@ public class GameRenderer {
         if (gc == null) return;
         String planetName = state.getPlanetName();
         Biome biome = state.getBiome();
+        boolean earth = "Earth".equals(biome.name());
+        boolean mars = "Mars".equals(biome.name());
+        boolean venus = "Venus".equals(biome.name());
+        boolean uranus = "Uranus".equals(biome.name());
+        boolean mercury = "Mercury".equals(biome.name());
 
         gc.save();
         var camera2d = state.getCamera();
-        platformerRenderCache.drawBackground(
-                gc, biome.name(), camera2d.getX(), w, h);
+        platformerRenderCache.prepare(state, w, h);
+
+        if (earth) {
+            if (!earthWasActive) TerrainPainter.resetCycle();
+            double groundY = earthGroundScreenY(state, camera2d.getX(), w);
+            TerrainPainter.paintEarthBackground(
+                    gc, camera2d.getX(), w, h, groundY);
+        } else if (mars) {
+            if (!marsWasActive) TerrainPainter.resetCycle();
+            double groundY = earthGroundScreenY(state, camera2d.getX(), w);
+            TerrainPainter.paintMarsBackground(
+                    gc, camera2d.getX(), w, h, groundY);
+        } else if (venus) {
+            if (!venusWasActive) TerrainPainter.resetCycle();
+            double groundY = earthGroundScreenY(state, camera2d.getX(), w);
+            TerrainPainter.paintVenusBackground(
+                    gc, camera2d.getX(), w, h, groundY);
+        } else if (mercury) {
+            if (!mercuryWasActive) TerrainPainter.resetCycle();
+            double groundY = earthGroundScreenY(state, camera2d.getX(), w);
+            TerrainPainter.paintMercuryBackground(
+                    gc, camera2d.getX(), w, h, groundY);
+        } else if (uranus) {
+            if (!uranusWasActive) TerrainPainter.resetCycle();
+            double groundY = earthGroundScreenY(state, camera2d.getX(), w);
+            TerrainPainter.paintUranusBackground(
+                    gc, camera2d.getX(), w, h, groundY);
+        } else {
+            platformerRenderCache.drawBackground(
+                    gc, biome.name(), camera2d.getX(), w, h);
+        }
+        earthWasActive = earth;
+        marsWasActive = mars;
+        venusWasActive = venus;
+        uranusWasActive = uranus;
+        mercuryWasActive = mercury;
         platformerRenderCache.drawTerrain(
                 gc, camera2d.getX(), w, h);
 
@@ -358,14 +409,75 @@ public class GameRenderer {
 
         gc.setTextAlign(TextAlignment.CENTER);
         gc.setFill(Color.color(1, 1, 1, 0.95));
-        gc.setFont(Font.font("Courier New", FontWeight.BOLD, 24));
-        gc.fillText(planetName + " Surface", w / 2, 38);
+        if (earth) {
+            drawEarthBanner(w);
+        } else if (mars) {
+            drawMarsBanner(w);
+        } else if (venus) {
+            drawBanner(w, "VENUS \u2014 ACID CLOUD REFINERIES");
+        } else if (mercury) {
+            drawBanner(w, "MERCURY \u2014 SOLAR-SIPHON CRUST");
+        } else if (uranus) {
+            drawBanner(w, "URANUS \u2014 FLOATING CRYO-HAZE LISTENING POSTS");
+        } else {
+            gc.setFont(Font.font("Courier New", FontWeight.BOLD, 24));
+            gc.fillText(planetName + " Surface", w / 2, 38);
+        }
         gc.setFont(Font.font("Courier New", 14));
+        gc.setFill(Color.color(1, 1, 1, 0.95));
         gc.fillText("A/D Move  W Jump  S Crouch  P Attack  I Takeoff",
-                w / 2, 62);
+                w / 2, earth || mars || venus || uranus || mercury ? 86 : 62);
         gc.setFill(Color.color(1, 1, 1, 0.65));
         gc.fillText("ESC - Pause", w / 2, h - 28);
         gc.restore();
+    }
+
+    /** Screen Y of the main ground surface under the middle of the view. */
+    private double earthGroundScreenY(PlatformerState state,
+                                      double cameraX, double w) {
+        double probe = cameraX + w * 0.5;
+        for (PlatformerTile tile : state.getTiles()) {
+            if (tile.kind() == PlatformerTile.Kind.GROUND
+                    && probe >= tile.x()
+                    && probe <= tile.x() + tile.width()) {
+                return tile.y();
+            }
+        }
+        return 584.0;
+    }
+
+    private void drawEarthBanner(double w) {
+        drawBanner(w, "EARTH \u2014 CONTESTED RUINS");
+    }
+
+    private void drawMarsBanner(double w) {
+        drawBanner(w, "MARS \u2014 RUSTED OUTPOST");
+    }
+
+    private void drawBanner(double w, String title) {
+        boolean night = TerrainPainter.nightFactor() > 0.5;
+        String text = title + " ["
+                + (night ? "NIGHT" : "DAY") + "]";
+        double bw = 520, bh = 50, cut = 28, y = 14;
+        double x = (w - bw) / 2;
+
+        gc.setStroke(Color.web("#3f6285", 0.8));
+        gc.setLineWidth(2);
+        gc.strokeLine(0, y + 16, x - 24, y + 16);
+        gc.strokeLine(x + bw + 24, y + 16, w, y + 16);
+
+        double[] xs = {x, x + bw, x + bw - cut, x + cut};
+        double[] ys = {y, y, y + bh, y + bh};
+        gc.setFill(Color.web("#1b2d44", 0.94));
+        gc.fillPolygon(xs, ys, 4);
+        gc.setStroke(Color.web("#5f86ad"));
+        gc.setLineWidth(2);
+        gc.strokePolygon(xs, ys, 4);
+
+        gc.setFill(Color.WHITE);
+        gc.setFont(Font.font("Arial", FontWeight.BOLD, 24));
+        gc.setTextAlign(TextAlignment.CENTER);
+        gc.fillText(text, w / 2, y + 33);
     }
 
     private void drawHumanPlatformerPlayer(GraphicsContext gc,
@@ -487,7 +599,7 @@ public class GameRenderer {
     }
 
     private void drawTransitionLabel(String text, double x, double y,
-                                      double opacity) {
+                                     double opacity) {
         gc.save();
         gc.setTextAlign(TextAlignment.CENTER);
         gc.setFill(Color.color(1, 1, 1, opacity));
