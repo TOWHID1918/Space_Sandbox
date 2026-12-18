@@ -1,9 +1,11 @@
 package project.aoop.space_sandbox.render;
 
+import javafx.scene.SnapshotParameters;
 import javafx.scene.canvas.Canvas;
 import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.image.WritableImage;
 import javafx.scene.image.Image;
+import javafx.scene.paint.Color;
 import org.springframework.stereotype.Component;
 import project.aoop.space_sandbox.config.PhysicsConfig;
 import project.aoop.space_sandbox.engine.PlatformerState;
@@ -19,6 +21,9 @@ import java.util.Map;
 
 /**
  * Keeps nearby platform terrain chunks and viewport-sized background images.
+ *
+ * Earth, Mars and Venus keep two chunk sets, a day set and a night set. They are built once
+ * and cross-faded while drawing, so the day/night change never rebuilds them.
  */
 @Component
 public class PlatformerRenderCache {
@@ -33,14 +38,15 @@ public class PlatformerRenderCache {
     private final BackgroundPainter backgroundPainter;
     private final PropPainter propPainter;
     private final Map<Integer, WritableImage> terrainChunks = new HashMap<>();
+    private final Map<Integer, WritableImage> nightChunks = new HashMap<>();
     private final Map<String, BackgroundImages> backgrounds = new HashMap<>();
     private String currentBiome;
     private double cachedViewportWidth;
     private double cachedViewportHeight;
 
     public PlatformerRenderCache(TerrainPainter terrainPainter,
-                                BackgroundPainter backgroundPainter,
-                                PropPainter propPainter) {
+                                 BackgroundPainter backgroundPainter,
+                                 PropPainter propPainter) {
         this.terrainPainter = terrainPainter;
         this.backgroundPainter = backgroundPainter;
         this.propPainter = propPainter;
@@ -51,12 +57,24 @@ public class PlatformerRenderCache {
         Biome biome = state.getBiome();
         BiomeTheme theme = BiomeTheme.Registry.forPlanet(biome.name());
         if (theme == null) theme = BiomeTheme.Registry.forPlanet("Earth");
+        boolean earth = "Earth".equals(biome.name());
+        boolean mars = "Mars".equals(biome.name());
+        boolean venus = "Venus".equals(biome.name());
+        boolean uranus = "Uranus".equals(biome.name());
+        boolean mercury = "Mercury".equals(biome.name());
+        boolean dayNight = earth || mars || venus || uranus || mercury;
 
-        if (!biome.name().equals(currentBiome)
-                || viewportWidth != cachedViewportWidth
-                || viewportHeight != cachedViewportHeight) {
-            buildBackgrounds(biome.name(), theme,
-                    viewportWidth, viewportHeight);
+        boolean biomeChanged = !biome.name().equals(currentBiome);
+        boolean resized = viewportWidth != cachedViewportWidth
+                || viewportHeight != cachedViewportHeight;
+        if (biomeChanged || resized) {
+            // Earth, Mars and Venus paint their own backdrop, no cached layers
+            if (!dayNight) {
+                buildBackgrounds(biome.name(), theme,
+                        viewportWidth, viewportHeight);
+            }
+            terrainChunks.clear();
+            nightChunks.clear();
             currentBiome = biome.name();
             cachedViewportWidth = viewportWidth;
             cachedViewportHeight = viewportHeight;
@@ -68,22 +86,41 @@ public class PlatformerRenderCache {
         int last = chunkIndex(
                 state.getCamera().getX() + viewportWidth
                         + PhysicsConfig.CULL_MARGIN);
+        int maxChunk = (int) Math.ceil(
+                state.getLevelWidth() / PhysicsConfig.CACHE_TILE_WIDTH);
 
-        for (int i = first - 1; i <= last + 1; i++) {
-            if (i < 0) continue;
-            int maxChunk = (int) Math.ceil(
-                    state.getLevelWidth()
-                            / PhysicsConfig.CACHE_TILE_WIDTH);
-            if (i >= maxChunk) continue;
+        // chunks that can be on screen are built right away
+        for (int i = first; i <= last; i++) {
+            if (i < 0 || i >= maxChunk) continue;
             if (!terrainChunks.containsKey(i)) {
-                terrainChunks.put(i,
-                        buildChunk(state, theme, i,
-                                viewportWidth, viewportHeight));
+                terrainChunks.put(i, buildChunk(state, theme, i,
+                        viewportWidth, viewportHeight, 0));
             }
         }
 
+        // look-ahead chunks and night chunks: one build per frame
+        boolean built = false;
+        for (int i = first - 1; i <= last + 1 && !built; i++) {
+            if (i < 0 || i >= maxChunk) continue;
+            if (!terrainChunks.containsKey(i)) {
+                terrainChunks.put(i, buildChunk(state, theme, i,
+                        viewportWidth, viewportHeight, 0));
+                built = true;
+            } else if (dayNight && !nightChunks.containsKey(i)) {
+                nightChunks.put(i, buildChunk(state, theme, i,
+                        viewportWidth, viewportHeight, 1));
+                built = true;
+            }
+        }
+
+        evict(terrainChunks, first, last);
+        evict(nightChunks, first, last);
+    }
+
+    private void evict(Map<Integer, WritableImage> chunks,
+                       int first, int last) {
         Iterator<Map.Entry<Integer, WritableImage>> it =
-                terrainChunks.entrySet().iterator();
+                chunks.entrySet().iterator();
         while (it.hasNext()) {
             int index = it.next().getKey();
             if (index < first - 2 || index > last + 2) it.remove();
@@ -113,7 +150,8 @@ public class PlatformerRenderCache {
                                      BiomeTheme theme,
                                      int index,
                                      double viewportWidth,
-                                     double viewportHeight) {
+                                     double viewportHeight,
+                                     double night) {
         int chunkWidth = (int) PhysicsConfig.CACHE_TILE_WIDTH;
         int chunkHeight = (int) Math.max(
                 viewportHeight + PhysicsConfig.TERRAIN_BOTTOM_EXTENSION,
@@ -122,6 +160,7 @@ public class PlatformerRenderCache {
         double worldX = index * PhysicsConfig.CACHE_TILE_WIDTH;
         Canvas canvas = new Canvas(chunkWidth, chunkHeight);
         GraphicsContext gc = canvas.getGraphicsContext2D();
+        terrainPainter.beginChunk(worldX);
 
         for (PlatformerTile tile : state.getTiles()) {
             if (tile.x() + tile.width() < worldX
@@ -129,16 +168,32 @@ public class PlatformerRenderCache {
             double localX = tile.x() - worldX;
             if (tile.kind() == PlatformerTile.Kind.GROUND) {
                 terrainPainter.paintGround(gc, localX, tile.y(),
-                        tile.width(), viewportHeight, theme);
+                        tile.width(), viewportHeight, theme, night);
             } else if (tile.kind() == PlatformerTile.Kind.PLATFORM) {
                 terrainPainter.paintChunkyPlatform(
                         gc, localX, tile.y(), tile.width(),
-                        theme, state, tile);
+                        theme, state, tile, night);
             }
         }
 
+        if ("Venus".equals(theme.name())) {
+            terrainPainter.paintAcidPits(gc, state, worldX, chunkWidth,
+                    viewportHeight, night);
+        }
+        if ("Uranus".equals(theme.name())) {
+            terrainPainter.paintDeckEdges(gc, state, worldX, chunkWidth,
+                    viewportHeight, night);
+        }
+
+        // the Earth, Mars and Venus backdrops replace the generated props
+        boolean ruinsScene = "Earth".equals(theme.name())
+                || "Mars".equals(theme.name())
+                || "Venus".equals(theme.name())
+                || "Uranus".equals(theme.name())
+                || "Mercury".equals(theme.name());
         for (PlatformerDecoration decoration :
                 state.getDecorations()) {
+            if (ruinsScene) break;
             if (decoration.x() < worldX
                     || decoration.x() > worldX + chunkWidth) continue;
             String kind = extractPropKind(decoration.kind());
@@ -150,7 +205,7 @@ public class PlatformerRenderCache {
 
         WritableImage image = new WritableImage(
                 chunkWidth, chunkHeight);
-        canvas.snapshot(null, image);
+        canvas.snapshot(transparentParams(), image);
         return image;
     }
 
@@ -159,7 +214,7 @@ public class PlatformerRenderCache {
         Canvas canvas = new Canvas(width, height);
         builder.build(canvas.getGraphicsContext2D(), width, height);
         WritableImage image = new WritableImage(width, height);
-        canvas.snapshot(null, image);
+        canvas.snapshot(transparentParams(), image);
         return image;
     }
 
@@ -193,8 +248,8 @@ public class PlatformerRenderCache {
                                double viewportHeight) {
         double stripWidth = image.getWidth();
         for (double x = offset - stripWidth;
-                x < viewportWidth + stripWidth;
-                x += stripWidth) {
+             x < viewportWidth + stripWidth;
+             x += stripWidth) {
             gc.drawImage(image, x, 0,
                     stripWidth, viewportHeight);
         }
@@ -214,13 +269,27 @@ public class PlatformerRenderCache {
         int last = chunkIndex(
                 cameraX + viewportWidth
                         + PhysicsConfig.CULL_MARGIN);
+        double n = "Earth".equals(currentBiome)
+                || "Mars".equals(currentBiome)
+                || "Venus".equals(currentBiome)
+                || "Uranus".equals(currentBiome)
+                || "Mercury".equals(currentBiome)
+                ? TerrainPainter.nightFactor() : 0;
         for (int i = first; i <= last; i++) {
-            WritableImage image = terrainChunks.get(i);
-            if (image == null) continue;
+            WritableImage day = terrainChunks.get(i);
+            WritableImage night = n > 0.001 ? nightChunks.get(i) : null;
             double screenX = i * PhysicsConfig.CACHE_TILE_WIDTH
                     - cameraX;
-            gc.drawImage(image, screenX, 0,
-                    image.getWidth(), image.getHeight());
+            if (day != null && (night == null || n < 0.999)) {
+                gc.drawImage(day, screenX, 0,
+                        day.getWidth(), day.getHeight());
+            }
+            if (night != null) {
+                gc.setGlobalAlpha(n);
+                gc.drawImage(night, screenX, 0,
+                        night.getWidth(), night.getHeight());
+                gc.setGlobalAlpha(1);
+            }
         }
     }
 
@@ -245,6 +314,13 @@ public class PlatformerRenderCache {
                 || kind.contains("spire")
                 || kind.contains("ring-rock")) return "crystal";
         return "rock";
+    }
+
+    /** Snapshots default to an opaque white fill, which hides the sky. */
+    private static SnapshotParameters transparentParams() {
+        SnapshotParameters params = new SnapshotParameters();
+        params.setFill(Color.TRANSPARENT);
+        return params;
     }
 
     @FunctionalInterface

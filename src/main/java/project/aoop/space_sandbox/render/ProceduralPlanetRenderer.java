@@ -1,6 +1,9 @@
 package project.aoop.space_sandbox.render;
 
 import javafx.scene.canvas.GraphicsContext;
+import javafx.scene.image.Image;
+import javafx.scene.image.PixelFormat;
+import javafx.scene.image.WritableImage;
 import javafx.scene.paint.Color;
 import javafx.scene.paint.CycleMethod;
 import javafx.scene.paint.RadialGradient;
@@ -15,6 +18,7 @@ import project.aoop.space_sandbox.entity.Star;
 
 import java.util.List;
 import java.util.Random;
+import java.util.concurrent.CompletableFuture;
 @Component
 public class ProceduralPlanetRenderer {
     private static Color darken(Color c, double k) {
@@ -65,6 +69,26 @@ public class ProceduralPlanetRenderer {
     private final double[][] kShapes = new double[6][8];
     private final double[] kvx = new double[8];
     private final double[] kvy = new double[8];
+
+    // ── Jupiter / Mars texture
+    private static final int JUP_TEX  = 640;
+    private static final int MARS_TEX = 512;
+    private final CompletableFuture<int[]> jupPixels =
+            CompletableFuture.supplyAsync(() -> PlanetTex.jupiter(JUP_TEX));
+    private final CompletableFuture<int[]> marsPixels =
+            CompletableFuture.supplyAsync(() -> PlanetTex.mars(MARS_TEX));
+    private Image jupImage;
+    private Image marsImage;
+
+    // Earth / Moon texture
+    private static final int EARTH_TEX = 640;
+    private static final int MOON_TEX  = 320;
+    private final CompletableFuture<int[]> earthPixels =
+            CompletableFuture.supplyAsync(() -> PlanetTex.earth(EARTH_TEX));
+    private final CompletableFuture<int[]> moonPixels =
+            CompletableFuture.supplyAsync(() -> PlanetTex.moon(MOON_TEX));
+    private Image earthImage;
+    private Image moonImage;
 
     private final GameCamera camera;
 
@@ -149,6 +173,32 @@ public class ProceduralPlanetRenderer {
                        double cx, double cy, double r, Color color) {
         gc.save();
 
+
+        if (r > 6 && name.equals("Jupiter") && drawTexPlanet(gc, name, cx, cy, r)) {
+            gc.restore();
+            return;
+        }
+        if (r > 6 && (name.equals("Earth") || name.equals("Moon")) && drawTexPlanet(gc, name, cx, cy, r)) {
+            gc.restore();
+            return;
+        }
+        if (r > 6 && name.equals("Mars") && drawTexPlanet(gc, name, cx, cy, r)) {
+            gc.restore();
+            return;
+        }
+
+
+        if (r > 6 && name.equals("Mercury")) {
+            drawAlienMercury(gc, cx, cy, r);
+            gc.restore();
+            return;
+        }
+        if (r > 6 && name.equals("Venus")) {
+            drawAlienVenus(gc, cx, cy, r);
+            gc.restore();
+            return;
+        }
+
         if (name.equals("Haumea")) {
             gc.translate(cx, cy);
             gc.rotate(-HAUMEA_TILT);
@@ -177,8 +227,6 @@ public class ProceduralPlanetRenderer {
                 case "Earth"   -> drawEarth(gc, cx, cy, r);
                 case "Moon"    -> drawMoon(gc, cx, cy, r);
                 case "Mars"    -> drawMars(gc, cx, cy, r);
-                case "Venus"   -> drawVenus(gc, cx, cy, r);
-                case "Mercury" -> drawMercury(gc, cx, cy, r);
                 case "Jupiter" -> drawJupiter(gc, cx, cy, r);
                 case "Saturn"  -> drawSaturnBands(gc, cx, cy, r);
                 case "Uranus"  -> drawUranus(gc, cx, cy, r);
@@ -442,59 +490,242 @@ public class ProceduralPlanetRenderer {
         gc.restore();
     }
 
-    private void drawVenus(GraphicsContext gc, double cx, double cy, double r) {
-        gc.save();
-        clipCircle(gc, cx, cy, r);
+    // ── Jupiter / Mars: texture image + glow ───────────────────────────────────
 
-
-        gc.setLineCap(StrokeLineCap.ROUND);
-        double lw = Math.max(1.5, r * 0.10);
-        for (int i = -2; i <= 2; i++) {
-            double y = cy + i * r * 0.36;
-            gc.setStroke(i % 2 == 0 ? Color.web("#f8e3a6") : Color.web("#d3a05a"));
-            gc.setLineWidth(lw);
-            gc.strokeArc(cx - r*0.95, y - r*0.20, r*1.9, r*0.40, 200, 140, ArcType.OPEN);
+    private boolean drawTexPlanet(GraphicsContext gc, String name, double cx, double cy, double r) {
+        Image img;
+        double gScale, a;
+        Color gl;
+        switch (name) {
+            case "Jupiter" -> {
+                if (jupImage == null && jupPixels.isDone()) jupImage = toImage(jupPixels.join(), JUP_TEX);
+                img = jupImage; gScale = 1.22; a = 0.26; gl = Color.color(1.0, 0.78, 0.55);
+            }
+            case "Mars" -> {
+                if (marsImage == null && marsPixels.isDone()) marsImage = toImage(marsPixels.join(), MARS_TEX);
+                img = marsImage; gScale = 1.26; a = 0.24; gl = Color.color(1.0, 0.45, 0.2);
+            }
+            case "Earth" -> {
+                if (earthImage == null && earthPixels.isDone()) earthImage = toImage(earthPixels.join(), EARTH_TEX);
+                img = earthImage; gScale = 1.24; a = 0.42; gl = Color.color(0.36, 0.72, 1.0);
+            }
+            default -> {   // Moon
+                if (moonImage == null && moonPixels.isDone()) moonImage = toImage(moonPixels.join(), MOON_TEX);
+                img = moonImage; gScale = 1.14; a = 0.14; gl = Color.color(0.82, 0.86, 1.0);
+            }
         }
+        if (img == null) return false;
 
-        gc.setStroke(Color.color(1, 0.96, 0.8, 0.7));
-        gc.setLineWidth(Math.max(1, r * 0.06));
-        gc.strokeArc(cx - r*0.55, cy - r*0.55, r*0.80, r*0.80, 100, 120, ArcType.OPEN);
-        gc.strokeArc(cx - r*0.10, cy - r*0.10, r*0.80, r*0.60, 280, 110, ArcType.OPEN);
-
-        gc.restore();
+        double g = r * gScale;
+        gc.setFill(new RadialGradient(0, 0, cx, cy, g, false, CycleMethod.NO_CYCLE,
+                new Stop(0.00, Color.color(gl.getRed(), gl.getGreen(), gl.getBlue(), a)),
+                new Stop(0.80, Color.color(gl.getRed(), gl.getGreen(), gl.getBlue(), a * 0.85)),
+                new Stop(1.00, Color.color(gl.getRed(), gl.getGreen(), gl.getBlue(), 0))));
+        gc.fillOval(cx - g, cy - g, g*2, g*2);
+        gc.drawImage(img, cx - r, cy - r, r*2, r*2);
+        return true;
     }
 
-    private void drawMercury(GraphicsContext gc, double cx, double cy, double r) {
+    private static Image toImage(int[] argb, int size) {
+        WritableImage img = new WritableImage(size, size);
+        img.getPixelWriter().setPixels(0, 0, size, size,
+                PixelFormat.getIntArgbInstance(), argb, 0, size);
+        return img;
+    }
+
+    // ── Mercury: tan crust + glowing lava cracks ───────────────────────────────
+
+    private static final Color M_TAN   = Color.web("#C9A26A");
+    private static final Color M_BROWN = Color.web("#7D5E3B");
+    private static final Color M_LAVA  = Color.web("#FF8A1F");
+    private static final Color M_GLOW  = Color.web("#FFB347");
+
+
+    private final List<double[]> mCracks  = buildCracks();
+    private final double[][]     mCraters = buildCraters();
+
+
+    private static final double[][] CRACK_PATHS = {
+            { 0.00,-0.93,  0.25,-0.88,  0.45,-0.75,  0.55,-0.60,  0.50,-0.45},
+            { 0.25,-0.88,  0.20,-0.70,  0.35,-0.62},
+            {-0.05,-0.60,  0.05,-0.45, -0.02,-0.30,  0.08,-0.15,  0.20,-0.10,  0.28, 0.05},
+            { 0.80,-0.30,  0.70,-0.15,  0.82, 0.00,  0.70, 0.12,  0.55, 0.10,  0.45, 0.20,  0.30, 0.18},
+            { 0.88, 0.20,  0.78, 0.35,  0.85, 0.50,  0.70, 0.62,  0.55, 0.75},
+            { 0.10, 0.10,  0.00, 0.25,  0.15, 0.40,  0.05, 0.55,  0.20, 0.70,  0.10, 0.88},
+            {-0.20, 0.30, -0.35, 0.45, -0.30, 0.65, -0.45, 0.75},
+            { 0.30, 0.45,  0.45, 0.55,  0.40, 0.72,  0.55, 0.62},
+            {-0.85, 0.30, -0.75, 0.45, -0.65, 0.55},
+            {-0.30, 0.05, -0.15, 0.15,  0.00, 0.10},
+            { 0.28, 0.05,  0.40, 0.00,  0.55, 0.10},
+            { 0.60,-0.30,  0.48,-0.20,  0.55,-0.05},
+            { 0.35, 0.90,  0.30, 0.75,  0.40, 0.62}
+    };
+
+    private static List<double[]> buildCracks() {
+        Random rnd = new Random(5L);
+        List<double[]> out = new java.util.ArrayList<>();
+        for (double[] path : CRACK_PATHS) {
+            int n = path.length / 2;
+            double[] pts = new double[(n - 1) * 4 + 2];
+            int k = 0;
+            for (int i = 0; i < n - 1; i++) {
+                double x0 = path[2*i], y0 = path[2*i+1], x1 = path[2*i+2], y1 = path[2*i+3];
+                pts[k++] = x0; pts[k++] = y0;
+                pts[k++] = (x0 + x1) / 2 + (rnd.nextDouble() - 0.5) * 0.07;   // jagged midpoint
+                pts[k++] = (y0 + y1) / 2 + (rnd.nextDouble() - 0.5) * 0.07;
+            }
+            pts[k++] = path[2*n-2]; pts[k++] = path[2*n-1];
+            out.add(pts);
+        }
+        return out;
+    }
+
+    private static double[][] buildCraters() {
+        double[][] big = {
+                {-0.62,-0.63,0.09}, { 0.01,-0.66,0.10}, { 0.33,-0.45,0.12}, {-0.18,-0.21,0.14}, {-0.53,-0.35,0.05},
+                {-0.86,-0.15,0.10}, {-0.37, 0.13,0.08}, {-0.63, 0.34,0.14}, {-0.41, 0.57,0.16}, { 0.10, 0.60,0.12},
+                { 0.13, 0.16,0.10}, {-0.19, 0.44,0.05}, { 0.25, 0.16,0.05}, { 0.50, 0.00,0.13}, { 0.62, 0.63,0.10},
+                { 0.72,-0.35,0.09}, {-0.05,-0.88,0.06}, { 0.45, 0.35,0.06}};
+        Random rnd = new Random(9L);
+        double[][] c = new double[big.length + 12][];
+        System.arraycopy(big, 0, c, 0, big.length);
+        for (int i = big.length; i < c.length; i++) {
+            double a = rnd.nextDouble() * Math.PI * 2, d = Math.sqrt(rnd.nextDouble()) * 0.9;
+            c[i] = new double[]{Math.cos(a) * d, Math.sin(a) * d, 0.02 + rnd.nextDouble() * 0.035};
+        }
+        return c;
+    }
+
+    private void drawAlienMercury(GraphicsContext gc, double cx, double cy, double r) {
+        // outer warm glow
+        double g = r * 1.35;
+        gc.setFill(new RadialGradient(0, 0, cx, cy, g, false, CycleMethod.NO_CYCLE,
+                new Stop(0.00, Color.color(1.0, 0.6, 0.15, 0.30)),
+                new Stop(0.74, Color.color(1.0, 0.6, 0.15, 0.26)),
+                new Stop(1.00, Color.color(1.0, 0.6, 0.15, 0.00))));
+        gc.fillOval(cx - g, cy - g, g*2, g*2);
+
+        // base crust (light top-left, dark bottom-right)
+        gc.setFill(new RadialGradient(0, 0, cx - r*0.38, cy - r*0.40, r * 1.45, false, CycleMethod.NO_CYCLE,
+                new Stop(0.00, Color.web("#d9b87e")),
+                new Stop(0.42, M_TAN),
+                new Stop(0.80, M_BROWN),
+                new Stop(1.00, Color.web("#3a2a1a"))));
+        gc.fillOval(cx - r, cy - r, r*2, r*2);
+
         gc.save();
         clipCircle(gc, cx, cy, r);
 
 
-        gc.setFill(Color.web("#857f78"));
-        gc.fillOval(cx + r*0.05, cy - r*0.50, r*0.60, r*0.50);
+        for (double[] k : mCraters) {
+            double kx = cx + k[0]*r, ky = cy + k[1]*r, kr = k[2]*r;
+            double d2 = k[0]*k[0] + k[1]*k[1];
+            double f = Math.max(0.35, Math.sqrt(Math.max(0, 1 - d2)));      // kinar e chepta
+            double ang = Math.toDegrees(Math.atan2(k[1], k[0]));
+            gc.save();
+            gc.translate(kx, ky);
+            gc.rotate(ang);
+            gc.scale(f, 1);
+            gc.setFill(Color.color(0.12, 0.08, 0.05, 0.80));
+            gc.fillOval(-kr, -kr, kr*2, kr*2);
+            gc.setFill(Color.color(0.27, 0.19, 0.12, 0.65));
+            gc.fillOval(-kr*0.80 + kr*0.10, -kr*0.80 + kr*0.12, kr*1.60, kr*1.55);
+            gc.setStroke(Color.color(0.95, 0.80, 0.55, 0.40));
+            gc.setLineWidth(Math.max(0.8, kr * 0.10));
+            gc.strokeArc(-kr, -kr, kr*2, kr*2, 120 - ang, 130, ArcType.OPEN);
+            gc.restore();
+        }
 
-        // Bright ray crater er ray
-        gc.setStroke(Color.color(1, 1, 1, 0.40));
+        // night-side shade
+        gc.setFill(new RadialGradient(0, 0, cx - r*0.40, cy - r*0.42, r * 1.55, false, CycleMethod.NO_CYCLE,
+                new Stop(0.00, Color.TRANSPARENT),
+                new Stop(0.50, Color.color(0.05, 0.03, 0.02, 0.10)),
+                new Stop(0.80, Color.color(0.05, 0.03, 0.02, 0.55)),
+                new Stop(1.00, Color.color(0.03, 0.02, 0.01, 0.82))));
+        gc.fillOval(cx - r, cy - r, r*2, r*2);
+
+        // lava cracks: glow -> orange -> bright core
         gc.setLineCap(StrokeLineCap.ROUND);
-        gc.setLineWidth(Math.max(1, r * 0.04));
-        double kx = cx - r*0.30, ky = cy + r*0.30;
-        for (int i = 0; i < 8; i++) {
-            double a = i * Math.PI / 4 + 0.2;
-            gc.strokeLine(kx, ky, kx + Math.cos(a) * r*0.50, ky + Math.sin(a) * r*0.50);
+        gc.setLineJoin(StrokeLineJoin.ROUND);
+        double[] widths = {0.075, 0.032, 0.013};
+        Color[] cols = {Color.color(1.0, 0.45, 0.05, 0.22), M_LAVA, M_GLOW};
+        for (int w = 0; w < 3; w++) {
+            gc.setStroke(cols[w]);
+            gc.setLineWidth(Math.max(w == 2 ? 0.6 : 1.0, r * widths[w]));
+            for (double[] c : mCracks) {
+                gc.beginPath();
+                gc.moveTo(cx + c[0]*r, cy + c[1]*r);
+                for (int i = 2; i < c.length; i += 2) gc.lineTo(cx + c[i]*r, cy + c[i+1]*r);
+                gc.stroke();
+            }
         }
+        gc.restore();
 
-        Color rim   = Color.web("#c9c3bb");
-        Color floor = Color.web("#6f6a64");
-        double[][] craters = {
-                {0.35, -0.30, 0.18}, {-0.40, -0.10, 0.15}, {0.10, 0.45, 0.14},
-                {-0.20, -0.50, 0.10}, {0.50, 0.30, 0.12}, {-0.05, 0.05, 0.09},
-                {0.62, -0.05, 0.07}
+        // rim light
+        gc.setStroke(Color.color(1.0, 0.7, 0.3, 0.35));
+        gc.setLineWidth(Math.max(1, r * 0.03));
+        gc.strokeOval(cx - r, cy - r, r*2, r*2);
+    }
+
+    // ── Venus: acid yellow-green hazy clouds ───────────────────────────────────
+
+    private void drawAlienVenus(GraphicsContext gc, double cx, double cy, double r) {
+        // acid glow
+        double g = r * 1.28;
+        gc.setFill(new RadialGradient(0, 0, cx, cy, g, false, CycleMethod.NO_CYCLE,
+                new Stop(0.00, Color.color(0.72, 0.90, 0.15, 0.40)),
+                new Stop(0.78, Color.color(0.72, 0.90, 0.15, 0.34)),
+                new Stop(1.00, Color.color(0.72, 0.90, 0.15, 0.00))));
+        gc.fillOval(cx - g, cy - g, g*2, g*2);
+
+        // base
+        gc.setFill(new RadialGradient(0, 0, cx - r*0.35, cy - r*0.40, r * 1.40, false, CycleMethod.NO_CYCLE,
+                new Stop(0.00, Color.web("#E2E56A")),
+                new Stop(0.35, Color.web("#C5C936")),
+                new Stop(0.75, Color.web("#8F9D1E")),
+                new Stop(1.00, Color.web("#2c3508"))));
+        gc.fillOval(cx - r, cy - r, r*2, r*2);
+
+        gc.save();
+        clipCircle(gc, cx, cy, r);
+
+        // hazy swirl bands (translucent layers)
+        Color pale  = Color.color(0.89, 0.90, 0.42, 0.34);
+        Color lime  = Color.color(0.71, 0.89, 0.29, 0.30);
+        Color olive = Color.color(0.40, 0.48, 0.08, 0.38);
+        double[][] bands = {
+                {-0.78, -0.52, 0.05, 0.4, 0}, {-0.52, -0.30, 0.07, 1.3, 2}, {-0.30, -0.04, 0.06, 2.2, 1},
+                {-0.04,  0.20, 0.08, 0.9, 0}, { 0.20,  0.44, 0.06, 1.9, 2}, { 0.44,  0.70, 0.05, 2.7, 1}
         };
-        for (double[] c : craters) {
-            rimCrater(gc, cx + c[0]*r, cy + c[1]*r, c[2]*r, rim, floor);
+        Color[] cs = {pale, olive, lime};
+        gc.save();
+        gc.translate(cx, cy);
+        gc.rotate(-9);
+        gc.translate(-cx, -cy);
+        for (double[] b : bands) {
+            for (int k = 0; k < 3; k++) {          // 3 ta layer = noram, hazy edge
+                double grow = k * 0.035;
+                wavyBand(gc, cx, cy, r, b[0] - grow, b[1] + grow, b[2], b[3] + k * 0.15,
+                        Color.color(cs[(int) b[4]].getRed(), cs[(int) b[4]].getGreen(),
+                                cs[(int) b[4]].getBlue(), cs[(int) b[4]].getOpacity() * (k == 0 ? 1.0 : 0.45)));
+            }
         }
-        rimCrater(gc, kx, ky, r*0.09, Color.web("#f2efe9"), Color.web("#8a847d"));
+        gc.restore();
+
+        // night-side shade
+        gc.setFill(new RadialGradient(0, 0, cx - r*0.40, cy - r*0.44, r * 1.55, false, CycleMethod.NO_CYCLE,
+                new Stop(0.00, Color.TRANSPARENT),
+                new Stop(0.45, Color.color(0.06, 0.09, 0.01, 0.10)),
+                new Stop(0.78, Color.color(0.06, 0.09, 0.01, 0.66)),
+                new Stop(1.00, Color.color(0.03, 0.05, 0.00, 0.92))));
+        gc.fillOval(cx - r, cy - r, r*2, r*2);
 
         gc.restore();
+
+        // acid rim light
+        gc.setStroke(Color.color(0.80, 0.95, 0.30, 0.30));
+        gc.setLineWidth(Math.max(1, r * 0.025));
+        gc.strokeOval(cx - r, cy - r, r*2, r*2);
     }
 
     private void drawJupiter(GraphicsContext gc, double cx, double cy, double r) {
@@ -928,5 +1159,392 @@ public class ProceduralPlanetRenderer {
         gc.fillOval(cx + r*0.05, cy - r*0.50, r*0.60, r*0.40);
 
         gc.restore();
+    }
+
+    // ── Jupiter & Mars texture generator ───────────────────────────────────────
+
+    private static final class PlanetTex {
+        private PlanetTex() {}
+
+        private static double hash(int x, int y, int z) {
+            int h = x * 374761393 + y * 668265263 + z * 1440662683;
+            h = (h ^ (h >>> 13)) * 1274126177;
+            return ((h ^ (h >>> 16)) & 0x7fffffff) / (double) 0x7fffffff;
+        }
+
+        private static double noise(double x, double y, double z) {
+            int xi = (int) Math.floor(x), yi = (int) Math.floor(y), zi = (int) Math.floor(z);
+            double u = x - xi, v = y - yi, w = z - zi;
+            u = u * u * (3 - 2 * u); v = v * v * (3 - 2 * v); w = w * w * (3 - 2 * w);
+            return lerp(
+                    lerp(lerp(hash(xi, yi, zi), hash(xi + 1, yi, zi), u),
+                            lerp(hash(xi, yi + 1, zi), hash(xi + 1, yi + 1, zi), u), v),
+                    lerp(lerp(hash(xi, yi, zi + 1), hash(xi + 1, yi, zi + 1), u),
+                            lerp(hash(xi, yi + 1, zi + 1), hash(xi + 1, yi + 1, zi + 1), u), v), w);
+        }
+
+        private static double fbm(double x, double y, double z, int oct) {
+            double sum = 0, amp = 0.5, norm = 0;
+            for (int i = 0; i < oct; i++) {
+                sum += amp * noise(x, y, z);
+                norm += amp;
+                x = x * 2.03 + 11.7; y = y * 2.03 + 5.3; z = z * 2.03 + 8.1;
+                amp *= 0.55;
+            }
+            return sum / norm;
+        }
+
+        private static double lerp(double a, double b, double t) { return a + (b - a) * t; }
+
+        private static double smooth(double e0, double e1, double x) {
+            double t = Math.max(0, Math.min(1, (x - e0) / (e1 - e0)));
+            return t * t * (3 - 2 * t);
+        }
+
+        private static void mix(double[] c, int rgb, double t) {
+            c[0] = lerp(c[0], (rgb >> 16) & 255, t);
+            c[1] = lerp(c[1], (rgb >> 8) & 255, t);
+            c[2] = lerp(c[2], rgb & 255, t);
+        }
+
+        private static int argb(double[] c, double alpha) {
+            int r = (int) Math.max(0, Math.min(255, c[0]));
+            int g = (int) Math.max(0, Math.min(255, c[1]));
+            int b = (int) Math.max(0, Math.min(255, c[2]));
+            return ((int) (alpha * 255) << 24) | (r << 16) | (g << 8) | b;
+        }
+
+
+        private static double light(double x, double y, double z, double ambient, double gain) {
+            double l = (-0.42 * x + 0.46 * y + 0.78 * z);
+            double diff = Math.pow(Math.max(0, l), 0.85);
+            return ambient + gain * diff - 0.10 * (1 - z);
+        }
+
+        // ── Jupiter ──
+
+        private static final double[] JB_Y = {-1.00,-0.75,-0.55,-0.45,-0.38,-0.30,-0.22,-0.14,-0.06, 0.02,
+                0.10, 0.17, 0.25, 0.33, 0.42, 0.50, 0.58, 0.70, 0.85, 1.00};
+        private static final int[] JB_C = {0x98795a,0xc9a479,0xd6b88e,0xecdfc6,0xe6d8c0,0xc07a45,0xb5683a,0xd9a066,0xe9dcc4,0xe4e2dc,
+                0xf0e8d8,0xc98a58,0xb0602f,0xd9a066,0xf2ead8,0xe0d6c4,0xefe3cc,0xcfa070,0xc2a07a,0x98795a};
+
+        private static void bandColor(double[] c, double b) {
+            b = Math.max(-1, Math.min(1, b));
+            int k = 0;
+            while (k < JB_Y.length - 2 && b > JB_Y[k + 1]) k++;
+            double t = smooth(JB_Y[k], JB_Y[k + 1], b);
+            int a = JB_C[k], d = JB_C[k + 1];
+            c[0] = lerp((a >> 16) & 255, (d >> 16) & 255, t);
+            c[1] = lerp((a >> 8) & 255, (d >> 8) & 255, t);
+            c[2] = lerp(a & 255, d & 255, t);
+        }
+
+        static int[] jupiter(int size) {
+            int[] px = new int[size * size];
+            double half = size / 2.0;
+            for (int j = 0; j < size; j++) {
+                for (int i = 0; i < size; i++) {
+                    double x = (i + 0.5 - half) / half;
+                    double y = (half - j - 0.5) / half;
+                    double rr = Math.sqrt(x * x + y * y);
+                    double alpha = Math.max(0, Math.min(1, (1 - rr) * half));
+                    if (alpha <= 0) continue;
+                    double z = Math.sqrt(Math.max(0, 1 - rr * rr));
+                    double lon = Math.atan2(x, z);
+
+
+                    double turb = 0.055 + 0.140 * Math.exp(-Math.pow((y - 0.25) / 0.10, 2))
+                            + 0.140 * Math.exp(-Math.pow((y + 0.25) / 0.09, 2))
+                            + 0.060 * Math.exp(-Math.pow((y - 0.80) / 0.14, 2))
+                            + 0.050 * Math.exp(-Math.pow((y + 0.70) / 0.14, 2));
+                    double w1 = fbm(lon * 1.7 + 3, y * 7, 1.3, 4) - 0.5;
+                    double w2 = fbm(lon * 6 + 9, y * 24, 4.1, 4) - 0.5;
+                    double dx = x - 0.18, dy = y + 0.34;
+                    double spotNear = Math.exp(-(dx * dx / 0.10 + dy * dy / 0.025));
+                    double b = y + w1 * turb * 1.7 + w2 * turb * 0.9 + 0.04 * spotNear * Math.signum(dy);
+
+                    double[] c = new double[3];
+                    bandColor(c, b);
+
+
+                    double f = fbm(lon * 3 + w1 * 2.5, y * 48, 7.7, 4);
+                    double fm = 0.88 + f * 0.26;
+                    c[0] *= fm; c[1] *= fm; c[2] *= fm;
+
+
+                    double m = fbm(lon * 11 + w1 * 12, y * 36 + w2 * 9, 2.2, 5);
+                    double tm = Math.min(1, turb * 7);
+                    mix(c, 0xf3e6cf, smooth(0.55, 0.69, m) * 0.70 * tm);
+                    mix(c, 0x8a4a28, smooth(0.43, 0.30, m) * 0.60 * tm);
+                    double polar = smooth(0.55, 0.85, Math.abs(y));
+                    double mot = fbm(lon * 9 + 4, y * 13, 5.5, 4);
+                    mix(c, 0x9c7a56, smooth(0.50, 0.68, mot) * polar * 0.45);
+                    mix(c, 0xeadcc0, smooth(0.62, 0.45, mot) * polar * 0.35);
+
+
+                    double cell = smooth(0.76, 0.84, fbm(lon * 10 + 2, y * 28, 9.2, 3));
+                    double lowBand = smooth(0.45, 0.60, Math.abs(y)) * smooth(0.95, 0.80, Math.abs(y));
+                    mix(c, 0xf6f0e4, cell * lowBand * 0.75);
+
+                    // Great Red Spot
+                    double ex = dx / 0.19, ey = dy / 0.105;
+                    double d = Math.sqrt(ex * ex + ey * ey);
+                    if (d < 1.7) {
+                        mix(c, 0xf2e6d2, smooth(1.7, 1.05, d) * 0.70);
+                        double ang = Math.atan2(ey, ex);
+                        double swirl = 0.5 + 0.5 * Math.sin(ang * 2 - d * 9);
+                        int col = d < 0.35 ? 0xe9946a : (d < 0.7 ? 0xc9552e : 0xa73a22);
+                        double[] sc = {0, 0, 0};
+                        mix(sc, 0xb8321f, 1);
+                        mix(sc, 0xff9a62, smooth(0.95, 0.15, d) * 0.65);
+                        mix(sc, 0xd9602f, swirl * 0.25 * smooth(0.9, 0.3, d));
+                        mix(sc, col, 0.18);
+                        double edge = smooth(1.0, 0.82, d);
+                        c[0] = lerp(c[0], sc[0], edge * 0.92);
+                        c[1] = lerp(c[1], sc[1], edge * 0.92);
+                        c[2] = lerp(c[2], sc[2], edge * 0.92);
+                        mix(c, 0xf2b088, smooth(0.30, 0.0, d) * 0.5);
+                    }
+
+                    double L = light(x, y, z, 0.50, 0.62);
+                    c[0] *= L; c[1] *= L; c[2] *= L;
+                    mix(c, 0x2a1a10, Math.pow(1 - z, 2.4) * 0.35);
+                    px[j * size + i] = argb(c, alpha);
+                }
+            }
+            return px;
+        }
+
+        // ── Mars ──
+        // {x, y (disk, y up), radius}
+        private static final double[][] MARS_CRATERS = {
+                {-0.68, 0.50, 0.090}, {-0.44, 0.42, 0.060}, { 0.04, 0.55, 0.050}, {-0.64, 0.09, 0.062},
+                {-0.37,-0.14, 0.075}, { 0.12, 0.07, 0.150}, { 0.22,-0.17, 0.040}, { 0.56, 0.35, 0.040},
+                { 0.57, 0.26, 0.030}, { 0.41,-0.15, 0.050}, {-0.25, 0.22, 0.040}, { 0.30, 0.42, 0.035},
+                {-0.15,-0.32, 0.040}, { 0.70,-0.05, 0.035}
+        };
+
+        private static final double[][] CANYON = {
+                {-0.55,-0.47}, {-0.25,-0.40}, { 0.05,-0.30}, { 0.40,-0.17}, { 0.62,-0.08}, { 0.80,-0.04}
+        };
+
+        private static double canyonDist(double x, double y) {
+            double best = 9;
+            for (int i = 0; i < CANYON.length - 1; i++) {
+                double ax = CANYON[i][0], ay = CANYON[i][1], bx = CANYON[i+1][0], by = CANYON[i+1][1];
+                double vx = bx - ax, vy = by - ay;
+                double t = Math.max(0, Math.min(1, ((x - ax) * vx + (y - ay) * vy) / (vx * vx + vy * vy)));
+                double px = ax + vx * t - x, py = ay + vy * t - y;
+                best = Math.min(best, Math.sqrt(px * px + py * py));
+            }
+            return best;
+        }
+
+        static int[] mars(int size) {
+            int[] px = new int[size * size];
+            double half = size / 2.0;
+
+            double ax = -0.36, ay = 0.88, az = 0.30, al = Math.sqrt(ax*ax + ay*ay + az*az);
+            ax /= al; ay /= al; az /= al;
+            for (int j = 0; j < size; j++) {
+                for (int i = 0; i < size; i++) {
+                    double x = (i + 0.5 - half) / half;
+                    double y = (half - j - 0.5) / half;
+                    double rr = Math.sqrt(x * x + y * y);
+                    double alpha = Math.max(0, Math.min(1, (1 - rr) * half));
+                    if (alpha <= 0) continue;
+                    double z = Math.sqrt(Math.max(0, 1 - rr * rr));
+
+                    double[] c = {0xc4, 0x55, 0x2d};
+                    double n1 = fbm(x * 2.4 + 5, y * 2.4, z * 2.4, 5);
+                    double n2 = fbm(x * 9, y * 9 + 3, z * 9, 5);
+                    double n3 = fbm(x * 30, y * 30, z * 30 + 7, 3);
+                    mix(c, 0x9a3d20, smooth(0.47, 0.66, n1) * 0.85);
+                    mix(c, 0xe9855a, smooth(0.52, 0.70, n2) * 0.45);
+                    mix(c, 0xff9a62, smooth(0.60, 0.80, fbm(x * 4 + 1, y * 4, z * 4, 4)) * 0.22);
+                    double fm = 0.90 + n3 * 0.22;
+                    c[0] *= fm; c[1] *= fm; c[2] *= fm;
+
+                    // Canyon
+                    double cd = canyonDist(x, y + (n2 - 0.5) * 0.02);
+                    double width = 0.012 + 0.014 * Math.exp(-Math.pow((x - 0.15) / 0.35, 2));
+                    double can = smooth(width * 1.6, width * 0.3, cd);
+                    mix(c, 0x4a1c10, can * 0.85);
+
+                    mix(c, 0xe08a60, smooth(width * 2.6, width * 1.6, cd) * 0.18 * (1 - can));
+
+                    // Craters
+                    for (double[] k : MARS_CRATERS) {
+                        double cx = x - k[0], cy = y - k[1];
+                        double d = Math.sqrt(cx * cx + cy * cy) / k[2];
+                        if (d > 1.5) continue;
+                        double inside = smooth(1.0, 0.82, d);
+                        double rim = Math.exp(-Math.pow((d - 1.0) * 4.2, 2));
+
+                        double shadow = 0.72 + 0.14 * (cx / k[2] * 0.6 - cy / k[2] * 0.6);
+                        c[0] *= 1 - inside * (1 - shadow); c[1] *= 1 - inside * (1 - shadow); c[2] *= 1 - inside * (1 - shadow);
+                        mix(c, 0x6e2a18, inside * 0.22);
+
+                        double lit = Math.max(0, (-cx + cy) / (k[2] * 1.4) * 0.7 + 0.35);
+                        mix(c, 0xffb27c, rim * lit * 0.60);
+                        mix(c, 0x5a2012, rim * (1 - lit) * 0.30);
+                    }
+
+                    // Polar cap
+                    double dp = x * ax + y * ay + z * az;
+                    double capEdge = 0.91 + (fbm(x * 7, y * 7, z * 7, 3) - 0.5) * 0.07;
+                    mix(c, 0xf5e9e0, smooth(capEdge, capEdge + 0.05, dp) * 0.95);
+
+                    double L = light(x, y, z, 0.52, 0.60);
+                    c[0] *= L; c[1] *= L; c[2] *= L;
+                    mix(c, 0x3a1308, Math.pow(1 - z, 2.4) * 0.30);
+                    px[j * size + i] = argb(c, alpha);
+                }
+            }
+            return px;
+        }
+
+        // ── Earth ──
+        // {x, y, rx, ry, weight} (disk coordinate, y up)
+        private static final double[][] EARTH_LAND = {
+                { 0.55,-0.20, 0.55, 0.60, 1.00}, { 0.52, 0.62, 0.25, 0.15, 0.85}, {-0.55,-0.62, 0.40, 0.28, 0.95},
+                {-0.30, 0.10, 0.07, 0.09, 0.85}, {-0.42,-0.12, 0.05, 0.06, 0.80}, { 0.00,-0.88, 0.45, 0.14, 0.80},
+                {-0.92,-0.45, 0.10, 0.20, 0.70}
+        };
+
+        static int[] earth(int size) {
+            int[] px = new int[size * size];
+            double half = size / 2.0;
+            double ax = -0.42, ay = 0.86, az = 0.28, al = Math.sqrt(ax*ax + ay*ay + az*az);
+            ax /= al; ay /= al; az /= al;
+            for (int j = 0; j < size; j++) {
+                for (int i = 0; i < size; i++) {
+                    double x = (i + 0.5 - half) / half;
+                    double y = (half - j - 0.5) / half;
+                    double rr = Math.sqrt(x * x + y * y);
+                    double alpha = Math.max(0, Math.min(1, (1 - rr) * half));
+                    if (alpha <= 0) continue;
+                    double z = Math.sqrt(Math.max(0, 1 - rr * rr));
+                    double l = -0.50 * x + 0.48 * y + 0.72 * z;
+                    double day = smooth(-0.12, 0.42, l);
+
+                    // ocean
+                    double[] c = {0x1b, 0x55, 0x9c};
+                    mix(c, 0x2b6fb5, smooth(0.35, 0.65, fbm(x * 3.5, y * 3.5, z * 3.5, 4)) * 0.9);
+                    mix(c, 0x3f90d8, smooth(0.52, 0.72, fbm(x * 9 + 3, y * 9, z * 9, 4)) * 0.35);
+                    mix(c, 0x174a88, smooth(0.62, 0.40, fbm(x * 2.2 + 8, y * 2.2, z * 2.2, 3)) * 0.35);
+
+                    // land
+                    double v = 0;
+                    for (double[] b : EARTH_LAND) {
+                        double ex = (x - b[0]) / b[2], ey = (y - b[1]) / b[3];
+                        v = Math.max(v, Math.exp(-(ex * ex + ey * ey)) * b[4]);
+                    }
+                    double coast = fbm(x * 5 + 2, y * 5, z * 5, 5);
+                    double landV = v + (coast - 0.5) * 0.55;
+                    double land = smooth(0.40, 0.44, landV);
+                    if (land > 0) {
+                        double[] lc = {0x4f, 0x9a, 0x45};
+                        mix(lc, 0x2f6b34, smooth(0.45, 0.65, fbm(x * 8, y * 8, z * 8 + 5, 4)) * 0.65);
+                        double brownMask = Math.exp(-Math.pow((x - 0.55) / 0.45, 2) - Math.pow((y + 0.10) / 0.50, 2));
+                        mix(lc, 0x8c6a3a, smooth(0.30, 0.52, fbm(x * 3.2 + 7, y * 3.2, z * 3.2, 4)) * 1.0 * brownMask);
+                        mix(lc, 0xb08850, smooth(0.62, 0.78, fbm(x * 6 + 1, y * 6, z * 6, 3)) * 0.4 * brownMask);
+                        double f = 0.88 + fbm(x * 30, y * 30, z * 30, 3) * 0.25;
+                        lc[0] *= f; lc[1] *= f; lc[2] *= f;
+                        mix(c, 0x7fd0d8, smooth(0.40, 0.36, landV) * 0.0);
+                        c[0] = lerp(c[0], lc[0], land);
+                        c[1] = lerp(c[1], lc[1], land);
+                        c[2] = lerp(c[2], lc[2], land);
+                    }
+                    // shallow water,
+                    mix(c, 0x3fb0d8, smooth(0.30, 0.40, landV) * (1 - land) * 0.55);
+
+                    // sun glint
+                    double gd = Math.hypot(x + 0.31, y - 0.31) / 0.20;
+                    mix(c, 0xd8f0ff, Math.exp(-gd * gd) * 0.65 * (1 - land));
+
+                    // ice cap
+                    double dp = x * ax + y * ay + z * az;
+                    double capEdge = 0.80 + (fbm(x * 5 + 4, y * 5, z * 5, 4) - 0.5) * 0.16;
+                    mix(c, 0xf2f7ff, smooth(capEdge, capEdge + 0.04, dp) * 0.96);
+                    mix(c, 0xe8f2ff, smooth(-0.90, -0.95, -dp) * 0.0);
+                    mix(c, 0xf2f7ff, smooth(0.86, 0.92, -dp) * 0.9);
+
+                    double tone = 0.16 + 1.02 * day;
+                    c[0] *= tone; c[1] *= tone; c[2] *= tone;
+
+                    // clouds
+                    double cl = fbm(x * 3.1 + 3, y * 3.1 + 1, z * 3.1 + 2, 5);
+                    double nearCap = smooth(0.55, 0.85, dp) * 0.10;
+                    double boost = 0.20 * Math.exp(-Math.pow((x + 0.88) / 0.20, 2) - Math.pow((y + 0.30) / 0.30, 2))
+                            + 0.16 * Math.exp(-Math.pow((x + 0.05) / 0.26, 2) - Math.pow((y - 0.12) / 0.16, 2))
+                            + 0.14 * Math.exp(-Math.pow((x - 0.25) / 0.22, 2) - Math.pow((y + 0.70) / 0.14, 2));
+                    double cover = smooth(0.62, 0.74, cl + nearCap + boost);
+                    double cf = 0.30 + 0.80 * day;
+                    double[] cc = {0xf2 * cf, 0xf7 * cf, 0xff * cf};
+                    c[0] = lerp(c[0], cc[0], cover * 0.92);
+                    c[1] = lerp(c[1], cc[1], cover * 0.92);
+                    c[2] = lerp(c[2], cc[2], cover * 0.92);
+
+                    // city lights
+                    double night = smooth(0.22, -0.08, l) * land * (1 - cover * 0.8);
+                    if (night > 0) {
+                        double cities = smooth(0.64, 0.74, fbm(x * 48, y * 48, z * 48, 3))
+                                * smooth(0.36, 0.54, fbm(x * 6 + 3, y * 6, z * 6, 3));
+                        mix(c, 0xffb347, Math.min(1, cities * night * 1.5));
+                    }
+
+                    // atmosphere rim
+                    mix(c, 0x5bb8ff, Math.pow(1 - z, 2.3) * (0.30 + 0.55 * day));
+                    px[j * size + i] = argb(c, alpha);
+                }
+            }
+            return px;
+        }
+
+        // ── Moon ──
+        static int[] moon(int size) {
+            int[] px = new int[size * size];
+            double half = size / 2.0;
+            Random rnd = new Random(31L);
+            double[][] craters = new double[70][3];
+            for (double[] k : craters) {
+                double a = rnd.nextDouble() * Math.PI * 2, d = Math.sqrt(rnd.nextDouble()) * 0.92;
+                k[0] = Math.cos(a) * d; k[1] = Math.sin(a) * d;
+                k[2] = 0.025 + Math.pow(rnd.nextDouble(), 2.6) * 0.14;
+            }
+            for (int j = 0; j < size; j++) {
+                for (int i = 0; i < size; i++) {
+                    double x = (i + 0.5 - half) / half;
+                    double y = (half - j - 0.5) / half;
+                    double rr = Math.sqrt(x * x + y * y);
+                    double alpha = Math.max(0, Math.min(1, (1 - rr) * half));
+                    if (alpha <= 0) continue;
+                    double z = Math.sqrt(Math.max(0, 1 - rr * rr));
+
+                    double g = 168 + (fbm(x * 4, y * 4, z * 4, 5) - 0.5) * 70 + (fbm(x * 22, y * 22, z * 22, 3) - 0.5) * 36;
+                    double[] c = {g, g, g * 0.99};
+                    mix(c, 0x5c5e63, smooth(0.52, 0.62, fbm(x * 2.2 + 4, y * 2.2, z * 2.2, 4)) * 0.62);
+
+                    for (double[] k : craters) {
+                        double cx = x - k[0], cy = y - k[1];
+                        if (Math.abs(cx) > k[2] * 1.6 || Math.abs(cy) > k[2] * 1.6) continue;
+                        double d = Math.sqrt(cx * cx + cy * cy) / k[2];
+                        double inside = smooth(1.0, 0.85, d);
+                        double rim = Math.exp(-Math.pow((d - 1.0) * 4.5, 2));
+                        double sh = 0.80 + 0.12 * (cx - cy) / k[2];
+                        c[0] *= 1 - inside * (1 - sh); c[1] *= 1 - inside * (1 - sh); c[2] *= 1 - inside * (1 - sh);
+                        double lit = Math.max(0, (-cx + cy) / (k[2] * 1.4) * 0.7 + 0.35);
+                        mix(c, 0xe6e6e8, rim * lit * 0.55);
+                    }
+
+                    double l = -0.50 * x + 0.48 * y + 0.72 * z;
+                    double L = 0.22 + 0.92 * Math.pow(Math.max(0, l), 0.8);
+                    c[0] *= L; c[1] *= L; c[2] *= L;
+                    px[j * size + i] = argb(c, alpha);
+                }
+            }
+            return px;
+        }
     }
 }

@@ -43,6 +43,11 @@ public class SeededLevelGenerator implements LevelGenerator {
             double sectionWidth = Math.min(SECTION_LENGTH, remaining);
 
             int stepChoice = random.nextInt(3) - 1;
+            if ("Earth".equals(biome.name())) stepChoice = 0;   // flat ground for the ruins scene
+            if ("Mars".equals(biome.name())) stepChoice = 0;    // flat ground for the outpost scene
+            if ("Venus".equals(biome.name())) stepChoice = 0;   // flat ground for the refinery scene
+            if ("Mercury".equals(biome.name())) stepChoice = 0; // flat crust for the solar stations
+            if ("Uranus".equals(biome.name())) stepChoice = 0;  // flat decks for the listening posts
             double nextGroundY = currentGroundY + stepChoice * 16;
             nextGroundY = Math.max(484.0, Math.min(584.0, nextGroundY));
             if (Math.abs(nextGroundY - currentGroundY) > MAX_GROUND_STEP) {
@@ -83,6 +88,17 @@ public class SeededLevelGenerator implements LevelGenerator {
         ExitPortal exitPortal = new ExitPortal(
                 exitX, exitGroundY - EXIT_HEIGHT,
                 EXIT_WIDTH, EXIT_HEIGHT);
+        if ("Venus".equals(biome.name())) {
+            addAcidPits(tiles, levelWidth, exitPortal, PIT_STARTS);
+        }
+        if ("Uranus".equals(biome.name())) {
+            addAcidPits(tiles, levelWidth, exitPortal, URANUS_GAP_STARTS);
+        }
+        if ("Mars".equals(biome.name()) || "Venus".equals(biome.name())
+                || "Uranus".equals(biome.name())
+                || "Mercury".equals(biome.name())) {
+            addGroundObstacles(tiles, levelWidth, exitPortal);
+        }
 
         for (int i = 0; i < decorations.size(); i++) {
             PlatformerDecoration decoration = decorations.get(i);
@@ -263,6 +279,99 @@ public class SeededLevelGenerator implements LevelGenerator {
                     0.55 + random.nextDouble() * 0.25,
                     biome.parallaxFar()));
         }
+    }
+
+    // Acid pools line up with the Venus backdrop: its art repeats every
+    // 1344 * groundY / 500 = 1570 units and the refineries leave these gaps free.
+    private static final double PIT_PERIOD = 1570.0;
+    private static final double[] PIT_STARTS = {397.0, 1069.0};
+    private static final double PIT_WIDTH = 131.0;
+    // Uranus uses the same period; its gaps sit between the floating islands.
+    private static final double[] URANUS_GAP_STARTS = {830.0, 1215.0};
+
+    /** Cuts acid pits into the ground; a pit that breaks reachability is dropped. */
+    private void addAcidPits(List<PlatformerTile> tiles, double levelWidth,
+                             ExitPortal exitPortal, double[] starts) {
+        for (double base = 0; base < levelWidth; base += PIT_PERIOD) {
+            for (double start : starts) {
+                double gx = base + start;
+                if (gx < 300 || gx + PIT_WIDTH > levelWidth - 320) continue;
+                List<PlatformerTile> before = new ArrayList<>(tiles);
+                carveGround(tiles, gx, PIT_WIDTH);
+                GeneratedLevel trial = new GeneratedLevel(levelWidth, HEIGHT,
+                        tiles, new ArrayList<>(), exitPortal);
+                if (!LevelReachabilityRules.validate(trial).isEmpty()) {
+                    tiles.clear();
+                    tiles.addAll(before);
+                }
+            }
+        }
+    }
+
+    private void carveGround(List<PlatformerTile> tiles, double gx, double width) {
+        double end = gx + width;
+        List<PlatformerTile> result = new ArrayList<>();
+        for (PlatformerTile tile : tiles) {
+            double right = tile.x() + tile.width();
+            boolean hit = tile.kind() == PlatformerTile.Kind.GROUND
+                    && tile.x() < end && right > gx;
+            if (!hit) {
+                result.add(tile);
+                continue;
+            }
+            if (gx - tile.x() > 1) {
+                result.add(new PlatformerTile(tile.x(), tile.y(), gx - tile.x(),
+                        tile.height(), PlatformerTile.Kind.GROUND));
+            }
+            if (right - end > 1) {
+                result.add(new PlatformerTile(end, tile.y(), right - end,
+                        tile.height(), PlatformerTile.Kind.GROUND));
+            }
+        }
+        tiles.clear();
+        tiles.addAll(result);
+    }
+
+    /** Low obstacles on the ground, spaced out and clear of ledges and pits. */
+    private void addGroundObstacles(List<PlatformerTile> tiles,
+                                    double levelWidth, ExitPortal exitPortal) {
+        double width = 64;
+        double height = 34;
+        double nextAllowed = 420;
+        for (double x = 420; x < levelWidth - 400; x += 10) {
+            if (x < nextAllowed || !isClear(x, width, tiles)) continue;
+            tiles.add(new PlatformerTile(x, groundSurfaceAt(x, tiles) - height,
+                    width, height, PlatformerTile.Kind.PLATFORM));
+            GeneratedLevel trial = new GeneratedLevel(levelWidth, HEIGHT,
+                    tiles, new ArrayList<>(), exitPortal);
+            if (!LevelReachabilityRules.validate(trial).isEmpty()) {
+                tiles.remove(tiles.size() - 1);
+                continue;
+            }
+            nextAllowed = x + 520;
+        }
+    }
+
+    private boolean isClear(double x, double width, List<PlatformerTile> tiles) {
+        boolean solid = false;
+        for (PlatformerTile tile : tiles) {
+            if (tile.kind() == PlatformerTile.Kind.GROUND
+                    && x - 40 >= tile.x()
+                    && x + width + 40 <= tile.x() + tile.width()) {
+                solid = true;
+            }
+        }
+        if (!solid) return false;
+        double ground = groundSurfaceAt(x, tiles);
+        for (PlatformerTile tile : tiles) {
+            if (tile.kind() == PlatformerTile.Kind.PLATFORM
+                    && tile.y() > ground - 130
+                    && x < tile.x() + tile.width() + 40
+                    && x + width + 40 > tile.x()) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private String setPieceName(int setPiece) {
