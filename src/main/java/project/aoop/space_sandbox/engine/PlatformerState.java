@@ -10,6 +10,10 @@ import project.aoop.space_sandbox.config.PhysicsConfig;
 import project.aoop.space_sandbox.platformer.PlatformerCamera;
 import project.aoop.space_sandbox.platformer.PlatformerPlayer;
 import project.aoop.space_sandbox.platformer.PlatformerProjectile;
+import project.aoop.space_sandbox.platformer.PlatformerLaser;
+import project.aoop.space_sandbox.platformer.LaserPool;
+import project.aoop.space_sandbox.platformer.PlatformerEnemy;
+import project.aoop.space_sandbox.platformer.PlatformerEnemySpawner;
 import project.aoop.space_sandbox.platformer.PlatformerTile;
 import project.aoop.space_sandbox.platformer.Biome;
 import project.aoop.space_sandbox.platformer.BiomeRegistry;
@@ -20,6 +24,7 @@ import project.aoop.space_sandbox.platformer.PlatformerDecoration;
 import project.aoop.space_sandbox.render.PlatformerRenderCache;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Iterator;
 import java.util.List;
 
@@ -35,6 +40,8 @@ public class PlatformerState {
     private Planet planet;
     private SpaceReturnPoint returnPoint;
     private boolean escapeHeld;
+    private boolean testDamageHeld;
+    private boolean testLaserHeld;
     private final PlatformerPlayer player = new PlatformerPlayer(
             START_PLAYER_X, 0);
     private final PlatformerCamera camera = new PlatformerCamera(
@@ -42,6 +49,13 @@ public class PlatformerState {
             PhysicsConfig.PLATFORMER_VIEWPORT_HEIGHT);
     private final List<PlatformerTile> tiles = new ArrayList<>();
     private final List<PlatformerProjectile> projectiles = new ArrayList<>();
+    private final LaserPool laserPool = new LaserPool();
+    private final List<PlatformerEnemy> enemies = new ArrayList<>();
+    private final List<PlatformerEnemy> nearbyEnemies = new ArrayList<>();
+    private final List<PlatformerEnemy> nearbyEnemiesView =
+            Collections.unmodifiableList(nearbyEnemies);
+    private final PlatformerEnemySpawner enemySpawner =
+            new PlatformerEnemySpawner();
     private final TakeoffTransitionState takeoffTransition;
     private double accumulator;
     private static final double START_PLAYER_X = PhysicsConfig.PLATFORMER_START_X;
@@ -83,14 +97,40 @@ public class PlatformerState {
         tiles.addAll(generatedLevel.tiles());
         completion = new LevelCompleted(biome.name(), biome.levelSeed());
         player.reset(START_PLAYER_X, START_PLAYER_Y);
+        camera.reset();
         projectiles.clear();
+        laserPool.clear();
+        enemies.clear();
+        enemies.addAll(enemySpawner.spawn(
+                generatedLevel,
+                START_PLAYER_X,
+                PhysicsConfig.platformerDifficultyForPlanet(biome.name())));
+        for (PlatformerEnemy enemy : enemies) enemy.setActive(false);
+        refreshNearbyEnemies();
         stateManager.enterPlatformer();
     }
 
     public void update(double dt, double viewportWidth, double viewportHeight) {
         if (input.takeoffPressed()) startTakeoff();
+        if (input.testDamagePressed()) {
+            if (!testDamageHeld) {
+                player.TakeDamage(10);
+                testDamageHeld = true;
+            }
+        } else {
+            testDamageHeld = false;
+        }
+        if (input.testLaserPressed()) {
+            if (!testLaserHeld) {
+                spawnTestLaser();
+                testLaserHeld = true;
+            }
+        } else {
+            testLaserHeld = false;
+        }
 
         camera.setViewport(viewportWidth, viewportHeight);
+        refreshNearbyEnemies();
         renderCache.prepare(this, viewportWidth, viewportHeight);
         accumulator = Math.min(accumulator + dt,
                 PhysicsConfig.PLATFORMER_FIXED_STEP * 8);
@@ -166,6 +206,9 @@ public class PlatformerState {
                 Math.min(PhysicsConfig.PLATFORMER_MAX_FALL_SPEED,
                         player.getVy() + gravity * dt)));
 
+        double playerBottomBeforeMove =
+                player.getY() + player.getHeight();
+        double playerVyBeforeMove = player.getVy();
         player.setGrounded(false);
         movePlayerAxisX(dt);
         movePlayerAxisY(dt);
@@ -193,11 +236,169 @@ public class PlatformerState {
             projectile.update(dt,
                     camera.getX(),
                     camera.getX() + camera.getViewportWidth());
-            if (projectile.isExpired()) it.remove();
+            boolean hitEnemy = false;
+            for (PlatformerEnemy enemy : nearbyEnemies) {
+                if (!enemy.isAlive()) continue;
+                if (projectileCircleHitsRect(
+                        projectile.getX(), projectile.getY(),
+                        projectile.getRadius(),
+                        enemy.getX(), enemy.getY(),
+                        enemy.getWidth(), enemy.getHeight())) {
+                    enemy.takeDamage(10);
+                    hitEnemy = true;
+                    break;
+                }
+            }
+            if (projectile.isExpired() || hitEnemy) it.remove();
+        }
+
+        for (PlatformerEnemy enemy : nearbyEnemies) {
+            enemy.updateScheduled(dt, player, tiles, this::shootEnemyLaser,
+                    nearbyEnemies);
+            if (!enemy.isAlive()) continue;
+
+            if (rectanglesOverlap(
+                    player.getX(), player.getY(),
+                    player.getWidth(), player.getHeight(),
+                    enemy.getX(), enemy.getY(),
+                    enemy.getWidth(), enemy.getHeight())) {
+                boolean stomp = playerVyBeforeMove > 0
+                        && playerBottomBeforeMove
+                        <= enemy.getY() + 8;
+                if (stomp) {
+                    enemy.takeDamage(enemy.getHealth());
+                    player.setVy(-PhysicsConfig.PLATFORMER_JUMP_SPEED * 0.55);
+                } else {
+                    player.TakeDamage(
+                            PhysicsConfig.PLATFORMER_ENEMY_DAMAGE);
+                }
+            }
+        }
+        enemies.removeIf(PlatformerEnemy::hasFinishedDeathEffect);
+
+        for (PlatformerLaser laser : laserPool.getActive()) {
+            laser.update(dt);
+
+            if (laserLeavesScreen(laser)) {
+                laserPool.release(laser);
+                continue;
+            }
+
+            boolean hitWall = false;
+            for (PlatformerTile tile : tiles) {
+                if (laserHitsRect(laser,
+                        tile.x(), tile.y(), tile.width(), tile.height())) {
+                    hitWall = true;
+                    break;
+                }
+            }
+            if (hitWall) {
+                laserPool.release(laser);
+                continue;
+            }
+
+            if (laserHitsRect(laser,
+                    player.getX(), player.getY(),
+                    player.getWidth(), player.getHeight())) {
+                player.TakeDamage(laser.getDamage());
+                laserPool.release(laser);
+            }
         }
 
         camera.follow(player, getLevelWidth(), dt);
+        refreshNearbyEnemies();
         if (overlapsPortal()) completeLevel();
+    }
+
+    private void refreshNearbyEnemies() {
+        nearbyEnemies.clear();
+        for (PlatformerEnemy enemy : enemies) {
+            double margin = enemy.isActive()
+                    ? PhysicsConfig.PLATFORMER_ENEMY_ACTIVE_EXIT_MARGIN
+                    : PhysicsConfig.PLATFORMER_ENEMY_ACTIVE_MARGIN;
+            double left = camera.getX() - margin;
+            double right = camera.getX() + camera.getViewportWidth() + margin;
+            double top = camera.getY() - margin;
+            double bottom = camera.getY() + camera.getViewportHeight() + margin;
+            boolean nearCamera = enemy.getX() + enemy.getWidth() >= left
+                    && enemy.getX() <= right
+                    && enemy.getY() + enemy.getHeight() >= top
+                    && enemy.getY() <= bottom;
+            enemy.setActive(nearCamera);
+            if (nearCamera) nearbyEnemies.add(enemy);
+        }
+    }
+
+    private void spawnTestLaser() {
+        double originX = camera.getX() + 20;
+        double targetX = player.getX() + player.getWidth() / 2;
+        double targetY = player.getY() + player.getHeight() / 2;
+        laserPool.acquire(originX, targetY - 120,
+                targetX, targetY);
+    }
+
+    private void shootEnemyLaser(PlatformerEnemy enemy) {
+        laserPool.acquire(
+                enemy.getMuzzleX(),
+                enemy.getMuzzleY(),
+                enemy.getShotTargetX(),
+                enemy.getShotTargetY(),
+                enemy.getLaserDamage());
+    }
+
+    private boolean projectileCircleHitsRect(double circleX, double circleY,
+                                             double radius,
+                                             double rectX, double rectY,
+                                             double rectWidth, double rectHeight) {
+        return laserHitsRectLikeCircle(
+                circleX, circleY, radius,
+                rectX, rectY, rectWidth, rectHeight);
+    }
+
+    private boolean laserHitsRectLikeCircle(double circleX, double circleY,
+                                            double radius,
+                                            double rectX, double rectY,
+                                            double rectWidth, double rectHeight) {
+        double closestX = Math.max(rectX,
+                Math.min(circleX, rectX + rectWidth));
+        double closestY = Math.max(rectY,
+                Math.min(circleY, rectY + rectHeight));
+        double dx = circleX - closestX;
+        double dy = circleY - closestY;
+        return dx * dx + dy * dy <= radius * radius;
+    }
+
+    private boolean rectanglesOverlap(double ax, double ay,
+                                      double aw, double ah,
+                                      double bx, double by,
+                                      double bw, double bh) {
+        return ax < bx + bw
+                && ax + aw > bx
+                && ay < by + bh
+                && ay + ah > by;
+    }
+
+    private boolean laserLeavesScreen(PlatformerLaser laser) {
+        double left = camera.getX();
+        double right = left + camera.getViewportWidth();
+        double top = camera.getY();
+        double bottom = top + camera.getViewportHeight();
+        double radius = laser.getRadius();
+        return laser.getX() + radius < left
+                || laser.getX() - radius > right
+                || laser.getY() + radius < top
+                || laser.getY() - radius > bottom;
+    }
+
+    private boolean laserHitsRect(PlatformerLaser laser,
+                                  double x, double y,
+                                  double width, double height) {
+        double closestX = Math.max(x, Math.min(laser.getX(), x + width));
+        double closestY = Math.max(y, Math.min(laser.getY(), y + height));
+        double dx = laser.getX() - closestX;
+        double dy = laser.getY() - closestY;
+        double radius = laser.getRadius();
+        return dx * dx + dy * dy <= radius * radius;
     }
 
     private void movePlayerAxisX(double dt) {
@@ -294,6 +495,19 @@ public class PlatformerState {
     public PlatformerCamera getCamera() { return camera; }
     public List<PlatformerProjectile> getProjectiles() {
         return List.copyOf(projectiles);
+    }
+    public List<PlatformerLaser> getLasers() {
+        return laserPool.getActive();
+    }
+    public List<PlatformerEnemy> getEnemies() {
+        return List.copyOf(enemies);
+    }
+    public List<PlatformerEnemy> getNearbyEnemies() {
+        return nearbyEnemiesView;
+    }
+    public double getInterpolationAlpha() {
+        return Math.max(0, Math.min(1,
+                accumulator / PhysicsConfig.PLATFORMER_FIXED_STEP));
     }
     public double getLevelWidth() {
         return generatedLevel == null ? PhysicsConfig.LEVEL_LENGTH

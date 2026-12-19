@@ -20,6 +20,10 @@ public class PlatformerPlayer {
     private double jumpBufferTimer;
     private double projectileCooldown;
     private boolean jumping;
+    private int health = PhysicsConfig.PLATFORMER_PLAYER_MAX_HEALTH;
+    private double invincibilityTimer;
+    private double flashTimer;
+    private boolean flashVisible = true;
 
     public PlatformerPlayer(double x, double y) {
         this.x = x;
@@ -30,6 +34,44 @@ public class PlatformerPlayer {
         if (coyoteTimer > 0) coyoteTimer = Math.max(0, coyoteTimer - dt);
         if (jumpBufferTimer > 0) jumpBufferTimer = Math.max(0, jumpBufferTimer - dt);
         if (projectileCooldown > 0) projectileCooldown = Math.max(0, projectileCooldown - dt);
+        if (invincibilityTimer > 0) {
+            invincibilityTimer = Math.max(0, invincibilityTimer - dt);
+            flashTimer += dt;
+            if (flashTimer >= PhysicsConfig.PLATFORMER_PLAYER_FLASH_INTERVAL) {
+                flashTimer -= PhysicsConfig.PLATFORMER_PLAYER_FLASH_INTERVAL;
+                flashVisible = !flashVisible;
+            }
+        } else {
+            flashTimer = 0;
+            flashVisible = true;
+        }
+    }
+
+    public void takeDamage(int amount) {
+        if (amount <= 0 || invincibilityTimer > 0) return;
+
+        health = Math.max(0, health - amount);
+        if (health == 0) {
+            respawnAtStart();
+            invincibilityTimer = PhysicsConfig.PLATFORMER_PLAYER_INVINCIBILITY_SECONDS;
+            flashTimer = 0;
+            flashVisible = false;
+            return;
+        }
+
+        invincibilityTimer = PhysicsConfig.PLATFORMER_PLAYER_INVINCIBILITY_SECONDS;
+        flashTimer = 0;
+        flashVisible = false;
+    }
+
+    /** Test-friendly damage entry point used by platformer combat code. */
+    public void TakeDamage(int amount) {
+        takeDamage(amount);
+    }
+
+    public void respawnAtStart() {
+        reset(PhysicsConfig.PLATFORMER_START_X,
+                PhysicsConfig.PLATFORMER_START_Y);
     }
 
     public void moveX(double amount) {
@@ -52,6 +94,13 @@ public class PlatformerPlayer {
     public double getJumpBufferTimer() { return jumpBufferTimer; }
     public double getProjectileCooldown() { return projectileCooldown; }
     public boolean isJumping() { return jumping; }
+    public int getHealth() { return health; }
+    public int getMaxHealth() { return PhysicsConfig.PLATFORMER_PLAYER_MAX_HEALTH; }
+    public double getHealthFraction() {
+        return (double) health / PhysicsConfig.PLATFORMER_PLAYER_MAX_HEALTH;
+    }
+    public boolean isInvincible() { return invincibilityTimer > 0; }
+    public boolean isFlashVisible() { return flashVisible; }
 
     public void setX(double x) { this.x = x; }
     public void setY(double y) { this.y = y; }
@@ -90,5 +139,9 @@ public class PlatformerPlayer {
         projectileCooldown = 0;
         jumping = false;
         crouching = false;
+        health = PhysicsConfig.PLATFORMER_PLAYER_MAX_HEALTH;
+        invincibilityTimer = 0;
+        flashTimer = 0;
+        flashVisible = true;
     }
 }

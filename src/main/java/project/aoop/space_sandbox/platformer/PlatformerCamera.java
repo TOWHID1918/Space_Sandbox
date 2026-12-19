@@ -21,6 +21,11 @@ public class PlatformerCamera {
         viewportHeight = height;
     }
 
+    public void reset() {
+        x = 0;
+        y = 0;
+    }
+
     public void follow(PlatformerPlayer player, double levelWidth, double dt) {
         double lookAhead = player.getFacing() * 90;
         double target = player.getX() + player.getWidth() / 2
@@ -35,4 +40,5 @@ public class PlatformerCamera {
     public double getX() { return x; }
     public double getY() { return y; }
     public double getViewportWidth() { return viewportWidth; }
+    public double getViewportHeight() { return viewportHeight; }
 }
