@@ -138,6 +138,8 @@ public class InputHandler {
     public boolean jumpReleased() { return isReleased(KeyCode.W); }
     public boolean crouchHeld() { return isHeld(KeyCode.S); }
     public boolean attackPressed() { return isPressed(KeyCode.P); }
+    public boolean testDamagePressed() { return isPressed(KeyCode.H); }
+    public boolean testLaserPressed() { return isPressed(KeyCode.J); }
     public boolean takeoffPressed() { return isPressed(KeyCode.I); }
     public boolean landPressed() { return isPressed(KeyCode.F); }
 

@@ -193,7 +193,7 @@ public class GameLoop extends AnimationTimer {
             platformerState.update(dt, canvasW, canvasH);
             renderer.renderPlatformer(
                     platformerState,
-                    canvasW, canvasH);
+                    canvasW, canvasH, dt);
             inputHandler.clearFrameState();
             return;
         }

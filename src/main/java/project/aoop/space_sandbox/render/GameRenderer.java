@@ -18,6 +18,7 @@ import project.aoop.space_sandbox.entity.Star;
 import project.aoop.space_sandbox.input.InputHandler;
 import project.aoop.space_sandbox.engine.PlatformerState;
 import project.aoop.space_sandbox.platformer.PlatformerPlayer;
+import project.aoop.space_sandbox.platformer.PlatformerCamera;
 import project.aoop.space_sandbox.platformer.PlatformerProjectile;
 import project.aoop.space_sandbox.platformer.PlatformerTile;
 import project.aoop.space_sandbox.platformer.Biome;
@@ -26,7 +27,12 @@ import project.aoop.space_sandbox.service.EnemyService;
 import project.aoop.space_sandbox.service.LevelService;
 import project.aoop.space_sandbox.service.NavigationService;
 import project.aoop.space_sandbox.config.AnimationConfig;
+import project.aoop.space_sandbox.config.PhysicsConfig;
 import project.aoop.space_sandbox.platformer.BiomeRegistry;
+import project.aoop.space_sandbox.platformer.PlatformerEnemy;
+import project.aoop.space_sandbox.platformer.PlatformerEnemyAnimation;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 
 @Component
@@ -65,6 +71,22 @@ public class GameRenderer {
     private boolean venusWasActive;
     private boolean uranusWasActive;
     private boolean mercuryWasActive;
+    private record PlatformerActor(PlatformerEnemy enemy, double feetY,
+                                   double screenX, double y) {
+        private boolean isPlayer() { return enemy == null; }
+    }
+
+    private record EnemyPose(double legSwing, double armSwing, double bob,
+                             double lean, double recoil) {
+        private EnemyPose blendWith(EnemyPose next, double amount) {
+            return new EnemyPose(
+                    legSwing + (next.legSwing - legSwing) * amount,
+                    armSwing + (next.armSwing - armSwing) * amount,
+                    bob + (next.bob - bob) * amount,
+                    lean + (next.lean - lean) * amount,
+                    recoil + (next.recoil - recoil) * amount);
+        }
+    }
 
     public GameRenderer(GameCamera camera, StarfieldRenderer starfieldRenderer,
                         ShipRenderer shipRenderer, PlanetRenderer planetRenderer,
@@ -324,6 +346,11 @@ public class GameRenderer {
     }
 
     public void renderPlatformer(PlatformerState state, double w, double h) {
+        renderPlatformer(state, w, h, 0);
+    }
+
+    public void renderPlatformer(
+            PlatformerState state, double w, double h, double dt) {
         if (gc == null) return;
         String planetName = state.getPlanetName();
         Biome biome = state.getBiome();
@@ -335,6 +362,7 @@ public class GameRenderer {
 
         gc.save();
         var camera2d = state.getCamera();
+        double interpolationAlpha = state.getInterpolationAlpha();
         platformerRenderCache.prepare(state, w, h);
 
         if (earth) {
@@ -377,9 +405,6 @@ public class GameRenderer {
         PlatformerPlayer player = state.getPlayer();
         double px = camera2d.toScreenX(player.getX());
         double py = player.getY();
-        drawHumanPlatformerPlayer(gc, px, py,
-                player.getWidth(), player.getHeight(),
-                player.getFacing(), player.isCrouching());
 
         for (PlatformerProjectile projectile : state.getProjectiles()) {
             double sx = camera2d.toScreenX(projectile.getX());
@@ -394,6 +419,93 @@ public class GameRenderer {
                     projectile.getY() - projectile.getRadius(),
                     projectile.getRadius() * 2,
                     projectile.getRadius() * 2);
+        }
+
+        for (var laser : state.getLasers()) {
+            double sx = camera2d.toScreenX(laser.getX());
+            double sy = laser.getY();
+            double vx = laser.getVx();
+            double vy = laser.getVy();
+            double length = Math.hypot(vx, vy);
+            double tailX = length > 0 ? sx - vx / length * 18 : sx - 18;
+            double tailY = length > 0 ? sy - vy / length * 18 : sy;
+
+            gc.setStroke(Color.web("#ff4d78", 0.35));
+            gc.setLineWidth(8);
+            gc.strokeLine(tailX, tailY, sx, sy);
+            gc.setStroke(Color.web("#ffb3c2"));
+            gc.setLineWidth(3);
+            gc.strokeLine(tailX, tailY, sx, sy);
+            gc.setFill(Color.WHITE);
+            gc.fillOval(sx - 2, sy - 2, 4, 4);
+        }
+
+        List<PlatformerActor> actors = new ArrayList<>();
+        actors.add(new PlatformerActor(
+                null, py + player.getHeight(), px, py));
+        for (var enemy : state.getNearbyEnemies()) {
+            double enemyX = enemy.getInterpolatedX(interpolationAlpha);
+            double enemyY = enemy.getInterpolatedY(interpolationAlpha);
+            boolean visible = enemyX + enemy.getWidth() >= camera2d.getX()
+                    && enemyX <= camera2d.getX() + w
+                    && enemyY + enemy.getHeight() >= camera2d.getY()
+                    && enemyY <= camera2d.getY() + h;
+            if (!visible) continue;
+            actors.add(new PlatformerActor(
+                    enemy, enemyY + enemy.getHeight(),
+                    camera2d.toScreenX(enemyX), enemyY));
+        }
+        actors.sort(Comparator.comparingDouble(PlatformerActor::feetY)
+                .thenComparingInt(actor -> actor.isPlayer() ? 1 : 0));
+
+        for (PlatformerActor actor : actors) {
+            double ey = actor.y();
+            double ex = actor.screenX();
+            if (actor.isPlayer()) {
+                if (!player.isInvincible() || player.isFlashVisible()) {
+                    drawHumanPlatformerPlayer(gc, px, py,
+                            player.getWidth(), player.getHeight(),
+                            player.getFacing(), player.isCrouching());
+                }
+                continue;
+            }
+
+            PlatformerEnemy enemy = actor.enemy();
+            if (enemy.getState()
+                    == project.aoop.space_sandbox.platformer.PlatformerEnemy.State.DEAD) {
+                double progress = enemy.getDeathProgress();
+                gc.save();
+                gc.setGlobalAlpha(1 - progress);
+                drawPlatformerEnemy(gc, enemy, ex, ey);
+                gc.setStroke(Color.web("#ffb45a"));
+                gc.setLineWidth(3);
+                gc.strokeOval(ex - 10 * progress,
+                        ey - 10 * progress,
+                        enemy.getWidth() + 20 * progress,
+                        enemy.getHeight() + 20 * progress);
+                gc.restore();
+                continue;
+            }
+
+            drawEnemyLandingEffect(
+                    gc, enemy, ex + enemy.getWidth() / 2,
+                    ey + enemy.getHeight());
+            drawPlatformerEnemy(gc, enemy, ex, ey);
+
+            double barWidth = enemy.getWidth();
+            double healthFraction = (double) enemy.getHealth()
+                    / enemy.getMaxHealth();
+            gc.setFill(Color.color(0, 0, 0, 0.75));
+            gc.fillRect(ex, ey - 9, barWidth, 5);
+            gc.setFill(healthFraction > 0.5
+                    ? Color.web("#43d17a")
+                    : healthFraction > 0.25
+                            ? Color.web("#f0c84b")
+                            : Color.web("#e84b4b"));
+            gc.fillRect(ex, ey - 9, barWidth * healthFraction, 5);
+            if (PhysicsConfig.DEBUG_DRAW) {
+                drawEnemyMovementGizmos(gc, camera2d, enemy);
+            }
         }
 
         double portalX = camera2d.toScreenX(state.getPortalX());
@@ -423,13 +535,236 @@ public class GameRenderer {
             gc.setFont(Font.font("Courier New", FontWeight.BOLD, 24));
             gc.fillText(planetName + " Surface", w / 2, 38);
         }
+
         gc.setFont(Font.font("Courier New", 14));
         gc.setFill(Color.color(1, 1, 1, 0.95));
-        gc.fillText("A/D Move  W Jump  S Crouch  P Attack  I Takeoff",
+        gc.fillText("A/D Move  W Jump  S Crouch  P Attack  H Test Damage  J Test Laser  I Takeoff",
                 w / 2, earth || mars || venus || uranus || mercury ? 86 : 62);
         gc.setFill(Color.color(1, 1, 1, 0.65));
         gc.fillText("ESC - Pause", w / 2, h - 28);
+        drawPlatformerHealthBar(gc, player);
         gc.restore();
+    }
+
+    private void drawPlatformerEnemy(
+            GraphicsContext gc,
+            PlatformerEnemy enemy,
+            double x,
+            double y) {
+        PlatformerEnemyAnimation animation = enemy.getAnimation();
+        EnemyPose pose = poseFor(enemy, animation.getFromState())
+                .blendWith(poseFor(enemy, animation.getState()),
+                        animation.getBlend());
+
+        gc.save();
+        gc.translate(x + enemy.getWidth() / 2,
+                y + enemy.getHeight());
+        gc.scale(enemy.getSpriteFacing(), 1);
+        gc.translate(pose.lean(), 0);
+        gc.setLineCap(StrokeLineCap.ROUND);
+
+        double feetOffset = -enemy.getHeight();
+        double bodyOffset = feetOffset + pose.bob();
+        double legSwing = pose.legSwing();
+        double armSwing = pose.armSwing();
+        gc.setStroke(Color.web("#382331"));
+        gc.setLineWidth(4.5);
+        gc.strokeLine(-5, feetOffset + 34,
+                -5 - legSwing * 0.45, feetOffset + 40);
+        gc.strokeLine(-5 - legSwing * 0.45, feetOffset + 40,
+                -5 - legSwing, feetOffset + 44);
+        gc.strokeLine(5, feetOffset + 34,
+                5 + legSwing * 0.45, feetOffset + 40);
+        gc.strokeLine(5 + legSwing * 0.45, feetOffset + 40,
+                5 + legSwing, feetOffset + 44);
+
+        gc.setStroke(Color.web("#c79c82"));
+        gc.setLineWidth(3.2);
+        gc.strokeLine(-8, bodyOffset + 22,
+                -11, bodyOffset + 25 + armSwing);
+        gc.strokeLine(-11, bodyOffset + 25 + armSwing,
+                -12, bodyOffset + 29 + armSwing);
+        gc.strokeLine(8, bodyOffset + 22,
+                10, bodyOffset + 24 - armSwing);
+        gc.strokeLine(10, bodyOffset + 24 - armSwing,
+                5, bodyOffset + 24 - armSwing);
+
+        gc.setFill(Color.web("#4a2638"));
+        gc.fillOval(-8, bodyOffset + 2, 16, 16);
+        gc.setFill(Color.web("#c79c82"));
+        gc.fillOval(-6, bodyOffset + 4, 12, 12);
+        Color torsoColor = animation.getState()
+                == PlatformerEnemyAnimation.State.HIT
+                ? Color.web("#c94b55") : Color.web("#6f304a");
+        gc.setFill(torsoColor);
+        gc.fillRoundRect(-10, bodyOffset + 17, 20, 19, 5, 5);
+        gc.setFill(Color.web("#ff4d78"));
+        gc.fillRect(-9, bodyOffset + 20, 18, 3);
+        gc.setFill(Color.web("#251a28"));
+        gc.fillRoundRect(-9 - legSwing, feetOffset + 42, 8, 4, 3, 3);
+        gc.fillRoundRect(1 + legSwing, feetOffset + 42, 8, 4, 3, 3);
+        gc.setFill(Color.web("#302333"));
+        gc.fillRoundRect(5, bodyOffset + 22 - pose.recoil(),
+                9, 4, 2, 2);
+        gc.setFill(Color.web("#ffcf85"));
+        gc.fillOval(12, bodyOffset + 23 - pose.recoil(), 2, 2);
+        double flashAlpha = animation.getHitFlashAlpha();
+        if (flashAlpha > 0) {
+            gc.save();
+            gc.setGlobalAlpha(flashAlpha);
+            gc.setFill(Color.WHITE);
+            gc.fillOval(-6, bodyOffset + 4, 12, 12);
+            gc.fillRoundRect(-10, bodyOffset + 17, 20, 19, 5, 5);
+            gc.setStroke(Color.WHITE);
+            gc.setLineWidth(4.5);
+            gc.strokeLine(-5, feetOffset + 34,
+                    -5 - legSwing * 0.45, feetOffset + 40);
+            gc.strokeLine(5, feetOffset + 34,
+                    5 + legSwing * 0.45, feetOffset + 40);
+            gc.restore();
+        }
+        gc.restore();
+    }
+
+    private void drawEnemyLandingEffect(
+            GraphicsContext gc, PlatformerEnemy enemy,
+            double centerX, double feetY) {
+        PlatformerEnemyAnimation animation = enemy.getAnimation();
+        if (!animation.isLandingEffectActive()) return;
+
+        double progress = Math.max(0,
+                Math.min(1, animation.getLandingProgress()));
+        double alpha = 0.42 * (1 - progress);
+        double spread = 4 + progress * 10;
+        double lift = progress * 3;
+        gc.setFill(Color.color(0.78, 0.84, 0.87, alpha));
+        gc.fillOval(centerX - spread - 5, feetY - 3 - lift, 10, 4);
+        gc.fillOval(centerX + spread - 5, feetY - 3 - lift, 10, 4);
+        gc.fillOval(centerX - 2, feetY - 2 - lift, 4, 3);
+    }
+
+    private EnemyPose poseFor(
+            PlatformerEnemy enemy, PlatformerEnemyAnimation.State state) {
+        double phase = enemy.getAnimation().getGaitPhase();
+        double speedAmount = Math.min(1,
+                Math.abs(enemy.getHorizontalVelocity())
+                        / PhysicsConfig.PLATFORMER_ENEMY_RUN_SPEED);
+        double legSwing = 0;
+        double armSwing = 0;
+        double bob = 0;
+        double lean = 0;
+        double recoil = 0;
+        switch (state) {
+            case WALK -> {
+                legSwing = Math.sin(phase) * 4.5 * speedAmount;
+                armSwing = Math.sin(phase + Math.PI) * 2.5 * speedAmount;
+                bob = Math.abs(Math.cos(phase)) * speedAmount;
+            }
+            case RUN -> {
+                legSwing = Math.sin(phase) * 6.5 * speedAmount;
+                armSwing = Math.sin(phase + Math.PI) * 3.5 * speedAmount;
+                bob = Math.abs(Math.cos(phase)) * 1.6 * speedAmount;
+                lean = 1.2;
+            }
+            case JUMP_RISE -> {
+                legSwing = -2;
+                armSwing = -2;
+                bob = -1;
+            }
+            case FALL -> {
+                legSwing = 2.5;
+                armSwing = 2;
+            }
+            case LAND -> {
+                legSwing = 2;
+                armSwing = 1.5;
+                bob = 1;
+            }
+            case SHOOT -> {
+                PlatformerEnemyAnimation.State locomotion =
+                        enemy.getAnimation().getLocomotionState();
+                if (locomotion == PlatformerEnemyAnimation.State.WALK
+                        || locomotion == PlatformerEnemyAnimation.State.RUN) {
+                    legSwing = Math.sin(phase)
+                            * (locomotion == PlatformerEnemyAnimation.State.RUN
+                                    ? 6.5 : 4.5) * speedAmount;
+                }
+                recoil = enemy.getAnimation().getShootRecoil();
+            }
+            case HIT -> lean = -1.5;
+            case DEATH -> lean = -3;
+            case IDLE -> { }
+        }
+        return new EnemyPose(legSwing, armSwing, bob, lean, recoil);
+    }
+
+    private void drawEnemyMovementGizmos(
+            GraphicsContext gc, PlatformerCamera camera2d,
+            PlatformerEnemy enemy) {
+        double feetY = enemy.getY() + enemy.getHeight();
+        double groundX = camera2d.toScreenX(
+                enemy.getDebugGroundProbeX());
+        gc.setLineWidth(2);
+        gc.setStroke(enemy.isDebugGroundCheckHit()
+                ? Color.LIMEGREEN : Color.RED);
+        gc.strokeLine(groundX, feetY, groundX,
+                feetY + PhysicsConfig.PLATFORMER_ENEMY_GROUND_CHECK_DEPTH);
+
+        gc.setStroke(enemy.isDebugWallCheckHit()
+                ? Color.ORANGERED : Color.DEEPSKYBLUE);
+        gc.strokeLine(
+                camera2d.toScreenX(enemy.getDebugWallStartX()),
+                enemy.getDebugWallY(),
+                camera2d.toScreenX(enemy.getDebugWallEndX()),
+                enemy.getDebugWallY());
+
+        Color gapColor = enemy.isDebugGapLandingFound()
+                ? Color.LIMEGREEN
+                : enemy.isDebugGapDetected() ? Color.ORANGERED
+                        : Color.DEEPSKYBLUE;
+        gc.setStroke(gapColor);
+        gc.strokeLine(
+                camera2d.toScreenX(enemy.getDebugGapStartX()),
+                enemy.getDebugGapY() + 2,
+                camera2d.toScreenX(enemy.getDebugGapEndX()),
+                enemy.getDebugGapY() + 2);
+        gc.setFill(gapColor);
+        gc.fillOval(camera2d.toScreenX(enemy.getDebugGapEndX()) - 3,
+                enemy.getDebugGapY() - 1, 6, 6);
+    }
+
+    private void drawPlatformerHealthBar(GraphicsContext gc,
+                                         PlatformerPlayer player) {
+        double x = 14;
+        double y = 14;
+        double width = 220;
+        double height = 26;
+        double fraction = Math.max(0, Math.min(1,
+                player.getHealthFraction()));
+
+        gc.setFill(Color.color(0, 0, 0, 0.72));
+        gc.fillRoundRect(x, y, width, height, 8, 8);
+        gc.setStroke(Color.color(1, 1, 1, 0.35));
+        gc.strokeRoundRect(x, y, width, height, 8, 8);
+
+        Color barColor;
+        if (fraction > 0.60) {
+            barColor = Color.web("#43d17a");
+        } else if (fraction > 0.30) {
+            barColor = Color.web("#f0c84b");
+        } else {
+            barColor = Color.web("#e84b4b");
+        }
+        gc.setFill(barColor);
+        gc.fillRoundRect(x + 3, y + 3,
+                (width - 6) * fraction, height - 6, 6, 6);
+
+        gc.setFill(Color.WHITE);
+        gc.setFont(Font.font("Courier New", FontWeight.BOLD, 12));
+        gc.setTextAlign(TextAlignment.CENTER);
+        gc.fillText(player.getHealth() + " / " + player.getMaxHealth(),
+                x + width / 2, y + 18);
+        gc.setTextAlign(TextAlignment.LEFT);
     }
 
     /** Screen Y of the main ground surface under the middle of the view. */

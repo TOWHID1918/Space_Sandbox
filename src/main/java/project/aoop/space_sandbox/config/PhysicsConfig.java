@@ -1,6 +1,34 @@
 package project.aoop.space_sandbox.config;
 
+import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
+
 public class PhysicsConfig {
+
+    public record PlatformerPlanetDifficulty(
+            String planetName,
+            int enemyHealth,
+            int laserDamage,
+            double shootingCooldownSeconds,
+            double detectionRange) {
+    }
+
+    public enum PlatformerEnemyPersonality {
+        AGGRESSIVE, CAUTIOUS, GUARD
+    }
+
+    public record PlatformerEnemyPersonalityProfile(
+            PlatformerEnemyPersonality personality,
+            double preferredMinimumRange,
+            double preferredMaximumRange,
+            double approachSpeedMultiplier,
+            double retreatSpeedMultiplier,
+            double strafeChance,
+            double jumpDodgeChance,
+            double aimJitter,
+            double cooldownVariation) {
+    }
 
     // ── Platformer ────────────────────────────────────────────────────
     public static final double PLATFORMER_FIXED_STEP = 1.0 / 120.0;
@@ -19,6 +47,129 @@ public class PhysicsConfig {
     public static final double PLATFORMER_PROJECTILE_COOLDOWN = 0.35;
     public static final double PLATFORMER_PROJECTILE_SPEED = 520.0;
     public static final double PLATFORMER_PROJECTILE_LIFE = 1.20;
+    public static final double PLATFORMER_LASER_SPEED = 700.0;
+    public static final double PLATFORMER_LASER_RADIUS = 4.0;
+    public static final int PLATFORMER_LASER_DAMAGE = 10;
+    public static final int PLATFORMER_LASER_POOL_SIZE = 16;
+    public static final int PLATFORMER_ENEMY_MAX_HEALTH = 30;
+    public static final int PLATFORMER_ENEMY_DAMAGE = 10;
+    public static final double PLATFORMER_ENEMY_SHOOT_COOLDOWN = 1.5;
+    public static final double PLATFORMER_ENEMY_DETECTION_RANGE = 420.0;
+    public static final double PLATFORMER_ENEMY_PATROL_SPEED = 55.0;
+    public static final double PLATFORMER_ENEMY_RUN_SPEED = 180.0;
+    public static final double PLATFORMER_ENEMY_SHOOTING_RANGE = 300.0;
+    public static final double PLATFORMER_ENEMY_MEMORY_SECONDS = 3.0;
+    public static final double PLATFORMER_ENEMY_JUMP_FORCE = 520.0;
+    public static final double PLATFORMER_ENEMY_MAX_JUMP_HEIGHT = 90.0;
+    public static final double PLATFORMER_ENEMY_MAX_JUMP_DISTANCE = 120.0;
+    public static final double PLATFORMER_ENEMY_JUMP_COOLDOWN_SECONDS = 1.0;
+    public static final double PLATFORMER_ENEMY_JUMP_OBSTACLE_CHECK_DISTANCE = 24.0;
+    public static final double PLATFORMER_ENEMY_REACTION_DELAY_MIN = 0.3;
+    public static final double PLATFORMER_ENEMY_REACTION_DELAY_MAX = 0.5;
+    public static final double PLATFORMER_ENEMY_DODGE_INTERVAL_MIN = 1.0;
+    public static final double PLATFORMER_ENEMY_DODGE_INTERVAL_MAX = 2.0;
+    public static final double PLATFORMER_ENEMY_DODGE_DURATION_MIN = 0.25;
+    public static final double PLATFORMER_ENEMY_DODGE_DURATION_MAX = 0.45;
+    public static final double PLATFORMER_ENEMY_DODGE_STRAFE_SPEED = 90.0;
+    public static final double PLATFORMER_ENEMY_SEPARATION_DISTANCE = 44.0;
+    public static final double PLATFORMER_ENEMY_SEPARATION_SPEED = 55.0;
+    public static final double PLATFORMER_ENEMY_HORIZONTAL_ACCELERATION = 600.0;
+    public static final double PLATFORMER_ENEMY_HORIZONTAL_DECELERATION = 900.0;
+    public static final double PLATFORMER_ENEMY_TURN_HYSTERESIS = 24.0;
+    public static final double PLATFORMER_ENEMY_ACTIVATION_RAMP_SECONDS = 0.25;
+    public static final double PLATFORMER_ENEMY_ANIMATION_MIN_STATE_SECONDS = 0.10;
+    public static final double PLATFORMER_ENEMY_ANIMATION_BLEND_SECONDS = 0.08;
+    public static final double PLATFORMER_ENEMY_SHOOT_ANIMATION_SECONDS = 0.34;
+    public static final double PLATFORMER_ENEMY_SHOOT_FIRE_FRAME_SECONDS = 0.12;
+    public static final double PLATFORMER_ENEMY_SHOOT_RECOIL_PIXELS = 1.2;
+    public static final double PLATFORMER_ENEMY_HIT_ANIMATION_SECONDS = 0.18;
+    public static final double PLATFORMER_ENEMY_LAND_ANIMATION_SECONDS = 0.14;
+    public static final double PLATFORMER_ENEMY_RUN_ANIMATION_THRESHOLD =
+            PLATFORMER_ENEMY_RUN_SPEED * 0.65;
+    public static final double PLATFORMER_ENEMY_GAIT_CYCLE_DISTANCE = 56.0;
+    public static final double PLATFORMER_ENEMY_MUZZLE_OFFSET_X = 14.0;
+    public static final double PLATFORMER_ENEMY_MUZZLE_OFFSET_Y = 24.0;
+    public static final boolean DEBUG_DRAW = false;
+    public static final double PLATFORMER_ENEMY_AI_INTERVAL_SECONDS = 0.1;
+    public static final Map<PlatformerEnemyPersonality,
+            PlatformerEnemyPersonalityProfile> PLATFORMER_ENEMY_PERSONALITIES =
+            Map.of(
+                    PlatformerEnemyPersonality.AGGRESSIVE,
+                    new PlatformerEnemyPersonalityProfile(
+                            PlatformerEnemyPersonality.AGGRESSIVE,
+                            100, 210, 1.0, 0.85, 0.16, 0.20, 12, 0.10),
+                    PlatformerEnemyPersonality.CAUTIOUS,
+                    new PlatformerEnemyPersonalityProfile(
+                            PlatformerEnemyPersonality.CAUTIOUS,
+                            210, 280, 0.65, 1.0, 0.24, 0.10, 20, 0.12),
+                    PlatformerEnemyPersonality.GUARD,
+                    new PlatformerEnemyPersonalityProfile(
+                            PlatformerEnemyPersonality.GUARD,
+                            150, 270, 0.25, 0.75, 0.08, 0.04, 8, 0.06));
+    public static final List<PlatformerEnemyPersonality>
+            PLATFORMER_ENEMY_PERSONALITY_MIX = List.of(
+                    PlatformerEnemyPersonality.AGGRESSIVE,
+                    PlatformerEnemyPersonality.CAUTIOUS,
+                    PlatformerEnemyPersonality.GUARD,
+                    PlatformerEnemyPersonality.AGGRESSIVE,
+                    PlatformerEnemyPersonality.CAUTIOUS,
+                    PlatformerEnemyPersonality.GUARD,
+                    PlatformerEnemyPersonality.AGGRESSIVE,
+                    PlatformerEnemyPersonality.GUARD);
+    public static final double PLATFORMER_ENEMY_WIDTH = 30.0;
+    public static final double PLATFORMER_ENEMY_HEIGHT = 46.0;
+    public static final double PLATFORMER_ENEMY_MIN_PATROL_SPAN =
+            2.0 * PLATFORMER_ENEMY_WIDTH;
+    public static final double PLATFORMER_ENEMY_MIN_PLATFORM_WIDTH =
+            PLATFORMER_ENEMY_WIDTH + PLATFORMER_ENEMY_MIN_PATROL_SPAN;
+    public static final double PLATFORMER_ENEMY_SPAWN_OFFSET = 4.0;
+    public static final double PLATFORMER_ENEMY_TURN_PAUSE_SECONDS = 0.35;
+    public static final double PLATFORMER_ENEMY_WALL_CHECK_DISTANCE = 5.0;
+    public static final double PLATFORMER_ENEMY_GROUND_CHECK_OFFSET = 5.0;
+    public static final double PLATFORMER_ENEMY_GROUND_CHECK_DEPTH = 24.0;
+    public static final double PLATFORMER_ENEMY_STUCK_SECONDS = 1.0;
+    public static final double PLATFORMER_ENEMY_STUCK_MIN_PROGRESS = 3.0;
+    public static final double PLATFORMER_ENEMY_STUCK_RECOVERY_SECONDS = 0.35;
+    public static final double PLATFORMER_ENEMY_DEATH_EFFECT_SECONDS = 0.55;
+    public static final int PLATFORMER_ENEMY_COUNT_PER_LEVEL = 100;
+    public static final double PLATFORMER_ENEMY_MIN_SPAWN_SPACING = 700.0;
+    public static final double PLATFORMER_ENEMY_START_SAFE_RADIUS = 700.0;
+    public static final double PLATFORMER_ENEMY_PATROL_HALF_RANGE = 140.0;
+    public static final double PLATFORMER_ENEMY_ACTIVE_MARGIN = 320.0;
+    public static final double PLATFORMER_ENEMY_ACTIVE_EXIT_MARGIN = 420.0;
+    // Difficulty table detection ranges are multiples of this many level coordinates.
+    public static final double PLATFORMER_ENEMY_DETECTION_RANGE_UNIT_SCALE = 100.0;
+    public static final List<PlatformerPlanetDifficulty>
+            PLATFORMER_PLANET_JOURNEY = List.of(
+                    new PlatformerPlanetDifficulty("Neptune", 20, 5, 2.2, 6),
+                    new PlatformerPlanetDifficulty("Uranus", 25, 6, 2.0, 6.5),
+                    new PlatformerPlanetDifficulty("Saturn", 30, 7, 1.8, 7),
+                    new PlatformerPlanetDifficulty("Jupiter", 35, 8, 1.6, 8),
+                    new PlatformerPlanetDifficulty("Mars", 40, 10, 1.4, 9),
+                    new PlatformerPlanetDifficulty("Venus", 45, 11, 1.2, 10),
+                    new PlatformerPlanetDifficulty("Mercury", 50, 13, 1.0, 11),
+                    new PlatformerPlanetDifficulty("Earth", 60, 15, 0.8, 12));
+    public static final List<String> PLATFORMER_PLANET_JOURNEY_ORDER =
+            PLATFORMER_PLANET_JOURNEY.stream()
+                    .map(PlatformerPlanetDifficulty::planetName)
+                    .toList();
+    public static final Map<String, PlatformerPlanetDifficulty>
+            PLATFORMER_PLANET_DIFFICULTY =
+                    PLATFORMER_PLANET_JOURNEY.stream().collect(
+                            Collectors.toUnmodifiableMap(
+                                    PlatformerPlanetDifficulty::planetName,
+                                    difficulty -> difficulty));
+
+    public static PlatformerPlanetDifficulty
+    platformerDifficultyForPlanet(String planetName) {
+        PlatformerPlanetDifficulty difficulty =
+                PLATFORMER_PLANET_DIFFICULTY.get(planetName);
+        if (difficulty == null) {
+            throw new IllegalArgumentException(
+                    "No platformer difficulty configured for " + planetName);
+        }
+        return difficulty;
+    }
     public static final double PLATFORMER_GUN_MUZZLE_OFFSET = 36.0;
     public static final double PLATFORMER_MAX_JUMP_HEIGHT =
             (PLATFORMER_JUMP_SPEED * PLATFORMER_JUMP_SPEED)
@@ -46,6 +197,9 @@ public class PhysicsConfig {
     public static final double PLATFORMER_PLAYER_WIDTH = 28.0;
     public static final double PLATFORMER_PLAYER_HEIGHT = 44.0;
     public static final double PLATFORMER_CROUCH_HEIGHT = 28.0;
+    public static final int PLATFORMER_PLAYER_MAX_HEALTH = 100;
+    public static final double PLATFORMER_PLAYER_INVINCIBILITY_SECONDS = 1.0;
+    public static final double PLATFORMER_PLAYER_FLASH_INTERVAL = 0.10;
     public static final double LANDING_PROMPT_WIDTH = 520.0;
     public static final double LANDING_PROMPT_HEIGHT = 180.0;
     public static final double LANDING_PROMPT_BUTTON_WIDTH = 140.0;
